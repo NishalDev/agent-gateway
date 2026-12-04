@@ -35,8 +35,8 @@ app.get("/health", async (req, res) => {
     healthStatus.services.cache = "down";
   }
   if (
-    healthStatus.services.database == "up" &&
-    healthStatus.services.cache == "up"
+    healthStatus.services.database === "up" &&
+    healthStatus.services.cache === "up"
   ) {
     return res.status(200).json(healthStatus);
   }
