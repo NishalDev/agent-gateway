@@ -1,0 +1,21 @@
+{
+  "docs": [
+    "Refunds are processed within 5 business days after we receive the returned item.",
+    "Invoices are due within 30 days of the invoice date. Late invoices incur a 2% monthly fee.",
+    "Our support team is available Monday to Friday, 9am to 6pm IST, by email and chat.",
+    "Shipping within India is free for orders above 999 rupees; smaller orders pay a 49 rupee fee.",
+    "You can cancel your subscription anytime from the billing page; access continues until the period ends."
+  ],
+  "questions": [
+    { "q": "How long do refunds take?", "expect": "Refunds" },
+    { "q": "When do I get my money back after returning something?", "expect": "Refunds" },
+    { "q": "When is an invoice due?", "expect": "Invoices" },
+    { "q": "Is there a penalty for paying late?", "expect": "Invoices" },
+    { "q": "What are your support hours?", "expect": "support team" },
+    { "q": "Do you charge for delivery?", "expect": "Shipping" },
+    { "q": "How do I cancel my plan?", "expect": "cancel" },
+    { "q": "Can I contact you on weekends?", "expect": "support team" },
+    { "q": "What is the CEO's favourite food?", "expect": null },
+    { "q": "Do you offer a student discount?", "expect": null }
+  ]
+}
