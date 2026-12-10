@@ -1,7 +1,7 @@
 import express from "express";
 import pg from "pg";
 import Redis from "ioredis";
-import { chunkText, embed } from "./rag.ts";
+import { chunkText, embed, searchChunks } from "./rag.ts";
 import { randomUUID } from "node:crypto";
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -91,4 +91,36 @@ app.post("/docs", async (req, res) => {
     }
   });
   return res.status(201).json({ docId, chunks: chunks.length });
+});
+
+export const MAX_DISTANCE = 0.7;
+
+app.post("/ask", async (req, res) => {
+  const tenantId = req.header("x-tenant-id");
+  const { question } = req.body ?? {};
+  if (
+    !tenantId ||
+    !UUID_RE.test(tenantId) ||
+    typeof question !== "string" ||
+    !question.trim()
+  ) {
+    return res
+      .status(400)
+      .json({ error: "missing valid tenantId or question" });
+  }
+
+  const hits = await withTenant(tenantId, async (client) => {
+    const chunks = await searchChunks(client, question, 3);
+    return chunks;
+  });
+  if (hits.length == 0 || hits[0].distance > MAX_DISTANCE)
+    return res.status(200).json({ answer: null, sources: [] });
+  return res.json({
+    answer: hits[0].content,
+    sources: hits.map((h) => ({
+      docId: h.doc_id,
+      chunk: h.chunk_index,
+      distance: Number(h.distance),
+    })),
+  });
 });
