@@ -123,3 +123,36 @@ export async function decide(
   await audit(client, tenantId, "execute", { ...facts, row_count: rowCount });
   return { status: "executed", rowCount };
 }
+export interface ActionView {
+  id: string;
+  sql_text: string;
+  args: unknown[];
+  sql_hash: string;
+  status: string;
+  preview: { rowCount: number; rows: unknown[] } | null; // null once decided
+}
+
+export async function previewAction(
+  client: pg.PoolClient,
+  id: string,
+): Promise<ActionView | null> {
+  const res = await client.query(
+    "SELECT sql_text, args, sql_hash, status FROM pending_actions WHERE id = $1",
+    [id],
+  );
+  const row = res.rows[0];
+  if (!row) return null; // RLS: other tenant's id looks like "not there"
+
+  const view: ActionView = { id, ...row, preview: null };
+  if (row.status !== "pending") return view;
+  await client.query("SET LOCAL statement_timeout = '2s'");
+  await client.query("SAVEPOINT dry_run");
+  const result = await client.query({
+    text: row.sql_text,
+    values: row.args,
+    queryMode: "extended",
+  } as any);
+  await client.query("ROLLBACK TO SAVEPOINT dry_run");
+
+  return { ...view, preview: { rows: result.rows, rowCount: result.rowCount ?? 0 } };
+}

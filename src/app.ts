@@ -2,8 +2,10 @@ import express from "express";
 import pg from "pg";
 import Redis from "ioredis";
 import { chunkText, embed, searchChunks } from "./rag.ts";
-import { randomUUID } from "node:crypto";
-const UUID_RE =
+import { randomUUID, createHash, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+import { decide, previewAction, GuardError } from "./guard.ts";
+export const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATABASE_URL =
   process.env.DATABASE_URL ??
@@ -123,4 +125,72 @@ app.post("/ask", async (req, res) => {
       distance: Number(h.distance),
     })),
   });
+});
+
+function isApprover(req: express.Request): boolean {
+  const expected = process.env.APPROVER_SECRET;
+  const got = req.header("x-approver-secret");
+  if (!expected || !got) {
+    return false;
+  }
+  const hashA = createHash("sha256").update(expected).digest();
+  const hashB = createHash("sha256").update(got).digest();
+
+  return timingSafeEqual(hashA, hashB);
+}
+
+const DecideBody = z.object({
+  approve: z.boolean(),
+  sqlHash: z.string().regex(/^[0-9a-f]{64}$/),
+  expectedRows: z.number().int().min(0),
+});
+
+function approverTenant(
+  req: express.Request,
+  res: express.Response,
+): string | null {
+  if (!isApprover(req)) {
+    res.status(401).json({ error: "approver secret required" });
+    return null;
+  }
+  const tenantId = req.header("x-tenant-id") ?? "";
+  if (!UUID_RE.test(tenantId) || !UUID_RE.test(req.params.id as string)) {
+    res.status(400).json({ error: "valid x-tenant-id and action id required" });
+    return null;
+  }
+  return tenantId;
+}
+
+app.get("/approvals/:id", async (req, res) => {
+  const tenantId = approverTenant(req, res);
+  if (!tenantId) return;
+  const view = await withTenant(tenantId, (c) =>
+    previewAction(c, req.params.id),
+  );
+  if (!view) return res.status(404).json({ error: "not_found" });
+  return res.json(view);
+});
+
+app.post("/approvals/:id", async (req, res) => {
+  const tenantId = approverTenant(req, res);
+  if (!tenantId) return;
+  const body = DecideBody.safeParse(req.body);
+  if (!body.success)
+    return res
+      .status(400)
+      .json({ error: "approve, sqlHash, expectedRows required" });
+  try {
+    const d = await withTenant(tenantId, (c) =>
+      decide(c, tenantId, req.params.id, body.data),
+    );
+    const ok = d.status === "executed" || d.status === "rejected";
+    return res.status(ok ? 200 : 409).json(d);
+  } catch (e) {
+    if (e instanceof GuardError) {
+      return res
+        .status(e.code === "not_found" ? 404 : 409)
+        .json({ error: e.code });
+    }
+    throw e;
+  }
 });
