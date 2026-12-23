@@ -67,7 +67,9 @@ Scan the code it prints, using a phone on the same Wi-Fi. Then type a letter in 
 2. **c**: a colleague changes that invoice to refunded while your screen still shows the old version. Now tap Yes. It is refused.
 3. Tap **Look again**. The card comes back red, because it would now turn a refunded invoice into a paid one.
 
-<img src="docs/approval-page.png" width="300" alt="The approval page on a phone. A red card shows an invoice for Asha, 1,000 rupees, going from refunded to paid, with No and Yes buttons.">
+<a href="docs/demo.mp4"><img src="docs/approval-page.png" width="300" alt="The approval page on a phone. A red card shows an invoice for Asha, 1,000 rupees, going from refunded to paid, with No and Yes buttons."></a>
+
+[Watch the 54-second video](docs/demo.mp4) to see these three steps without installing anything.
 
 There is more to try: **n** fixes a customer's name without asking you, in **x** a poisoned document tells the agent to swap a customer's phone number, and **r** makes 12 small changes in a row to hit the limit. Try **n** before **r**, because **r** uses up the hour.
 

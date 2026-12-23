@@ -93,7 +93,7 @@ const isRisky = ({ before, after }) =>
   !after || (before?.status === "refunded" && after.status !== "refunded");
 
 function finish(card, message, { bad = false, action, onAction } = {}) {
-  card.dataset.done = "yes";
+  if (!onAction) card.dataset.done = "yes";
   const result = el("p", message, bad ? "result bad" : "result");
   result.setAttribute("role", "alert");
   const button = el("button", action ?? "Clear");
