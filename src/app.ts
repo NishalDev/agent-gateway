@@ -3,6 +3,7 @@ import pg from "pg";
 import Redis from "ioredis";
 import { chunkText, embed, searchChunks } from "./rag.ts";
 import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { decide, previewAction, GuardError } from "./guard.ts";
 import { findCaller, type Caller, type Role } from "./keys.ts";
@@ -18,6 +19,18 @@ export const redis = new Redis(REDIS_URL);
 
 export const app = express();
 app.use(express.json());
+app.use(
+  express.static(fileURLToPath(new URL("../public", import.meta.url)), {
+    extensions: ["html"],
+    setHeaders: (res) => {
+      res.setHeader(
+        "content-security-policy",
+        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      );
+      res.setHeader("referrer-policy", "no-referrer");
+    },
+  }),
+);
 
 export async function withTenant<T>(
   tenantId: string,
@@ -132,6 +145,18 @@ const DecideBody = z.object({
   approve: z.boolean(),
   sqlHash: z.string().regex(/^[0-9a-f]{64}$/),
   rowsHash: z.string().regex(/^[0-9a-f]{64}$/),
+});
+
+app.get("/approvals", requireKey("approver"), async (req, res) => {
+  const { tenant_id, name } = res.locals.caller as Caller;
+  const ids = await withTenant(tenant_id, async (c) =>
+    (
+      await c.query(
+        "SELECT id FROM pending_actions WHERE status = 'pending' ORDER BY created_at LIMIT 20",
+      )
+    ).rows.map((r) => r.id),
+  );
+  return res.json({ approver: name, ids });
 });
 
 app.get("/approvals/:id", requireKey("approver"), async (req, res) => {

@@ -1,0 +1,52 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3f4f2, #151816);
+  --card: light-dark(#ffffff, #202421);
+  --line: light-dark(#d8dcd7, #3a403b);
+  --muted: light-dark(#59615b, #a5ada7);
+  --yes: #17663a;
+  --bad: light-dark(#a3281c, #ff9c8f);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0 auto;
+  max-width: 30rem;
+  padding: 1.25rem 1rem 3rem;
+  background: var(--bg);
+  font: 1rem/1.45 system-ui, sans-serif;
+}
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+h1 { font-size: 1.25rem; margin: 0; }
+h2 { font-size: 1.2rem; margin: 0 0 .75rem; }
+#who, #status { color: var(--muted); margin: 0; overflow-wrap: anywhere; }
+#status { padding: 1rem 0; }
+article { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 1.1rem; margin-bottom: 1rem; }
+article.risky { background: light-dark(#fde3df, #4a1f1b); border-color: light-dark(#d9695c, #a8463b); --muted: light-dark(#6e4a45, #dbb4ae); }
+dl { margin: 0; }
+section { margin-bottom: 1rem; }
+section + section { border-top: 1px solid var(--line); padding-top: 1rem; }
+dt { color: var(--muted); font-size: .85rem; }
+dd { margin: 0 0 .6rem; overflow-wrap: anywhere; }
+.main dd { font-size: 1.25rem; }
+.main dd.changed { font-size: 1.6rem; font-weight: 650; }
+details { color: var(--muted); font-size: .9rem; }
+summary { padding: .5rem 0; cursor: pointer; }
+del { color: var(--muted); font-weight: 400; }
+ins { text-decoration: none; }
+.buttons { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+button {
+  min-height: 3.5rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+button.yes { background: var(--yes); border-color: var(--yes); color: #fff; }
+button:disabled { opacity: .5; cursor: wait; }
+button:focus-visible { outline: 3px solid #4b8df8; outline-offset: 2px; }
+.buttons button:only-child { grid-column: 1 / -1; }
+.result { font-weight: 650; }
+.result.bad { color: var(--bad); }

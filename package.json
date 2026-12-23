@@ -7,6 +7,7 @@
     "dev": "tsx watch src/server.ts",
     "test": "node --import tsx --test test/*.test.ts",
     "migrate": "tsx db/migrate.ts",
+    "demo": "tsx db/demo.ts",
     "create-key": "tsx db/create-key.ts",
     "mcp": "tsx src/mcp-stdio.ts"
   },
@@ -26,6 +27,7 @@
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
+    "qrcode-terminal": "^0.12.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }

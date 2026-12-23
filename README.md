@@ -52,6 +52,22 @@ npm run migrate
 npm test
 ```
 
+### Try it on your phone
+
+```bash
+npm run demo
+```
+
+Scan the code it prints, using a phone on the same Wi-Fi. Then type a letter in the terminal and press Enter:
+
+1. **a**: the agent asks to mark an invoice as paid, and a card appears on your phone.
+2. **c**: a colleague changes that invoice to refunded while your screen still shows the old version. Now tap Yes. It is refused.
+3. Tap **Look again**. The card comes back red, because it would now turn a refunded invoice into a paid one.
+
+<img src="docs/approval-page.png" width="300" alt="The approval page on a phone. A red card shows an invoice for Asha, 1,000 rupees, going from refunded to paid, with No and Yes buttons.">
+
+Type **q** to quit and remove the demo data. The link holds a key and is not encrypted, so use the demo on a network you trust.
+
 <details>
 <summary>Connect your own agent</summary>
 
@@ -89,7 +105,13 @@ Add the agent's side to your MCP client's config:
 }
 ```
 
-When the agent asks for a change, it gets an id back. Use that id to see the change:
+When the agent asks for a change, it appears on the approval page. Open it with your key:
+
+```
+http://localhost:3001/approve#key=<your key>
+```
+
+You can also do it from the terminal. The agent gets an id back, and you use that id to see the change:
 
 ```bash
 curl localhost:3001/approvals/<id> \

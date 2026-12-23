@@ -126,6 +126,7 @@ test("GET shows a FRESH dry run (rows added after propose are counted), and chan
   assert.deepEqual(view.args, ["paid", custA, "pending"]);
   assert.match(view.sql_hash, /^[0-9a-f]{64}$/);
   assert.equal(view.preview.rowCount, 2, "fresh, not the stored 1");
+  assert.deepEqual(view.customers, { [custA]: "Ravi" });
   assert.deepEqual(view.preview.rows.map((r: any) => [r.before.status, r.after.status]), [["pending", "paid"], ["pending", "paid"]]);
 
   for (const inv of [inv1, inv2]) {
@@ -175,4 +176,33 @@ test("bad body -> 400; stale -> 409; other tenant -> 404", async () => {
     (await call("POST", id, { key: keyB, body: { approve: true, sqlHash: view.sql_hash, rowsHash: view.preview.rowsHash } })).status,
     404,
   );
+});
+
+test("the waiting list needs an approver key, shows only this shop, and drops decided requests", async () => {
+  const list = (key?: string) =>
+    fetch(`${base}/approvals`, { headers: key ? { authorization: `Bearer ${key}` } : {} });
+  await admin.query("UPDATE pending_actions SET status = 'rejected' WHERE tenant_id = $1", [tenantA]);
+  const first = await proposePayAll();
+  const second = await proposePayAll();
+
+  assert.equal((await list()).status, 401);
+  assert.equal((await list(appKeyA)).status, 403);
+  assert.deepEqual(await (await list(keyB)).json(), { approver: "Meena", ids: [] });
+  assert.deepEqual(await (await list(keyA)).json(), { approver: "Ravi", ids: [first, second] });
+
+  const view = await (await call("GET", first)).json();
+  const no = await call("POST", first, {
+    body: { approve: false, sqlHash: view.sql_hash, rowsHash: view.preview.rowsHash },
+  });
+  assert.equal(no.status, 200);
+  assert.deepEqual((await (await list(keyA)).json()).ids, [second]);
+});
+
+test("the approval page is served with a policy that blocks injected scripts", async () => {
+  const r = await fetch(`${base}/approve`);
+  assert.equal(r.status, 200);
+  const policy = r.headers.get("content-security-policy") ?? "";
+  assert.match(policy, /default-src 'none'; script-src 'self';/);
+  assert.match(policy, /frame-ancestors 'none'/);
+  assert.doesNotMatch(policy, /unsafe-inline/);
 });

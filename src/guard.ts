@@ -231,6 +231,13 @@ export interface ActionView {
   sql_hash: string;
   status: string;
   preview: Preview | null;
+  customers: Record<string, string | null>;
+}
+
+async function customerNames(client: pg.PoolClient, rows: ChangedRow[]) {
+  const ids = rows.flatMap((r) => [r.before?.customer_id, r.after?.customer_id]).filter(Boolean);
+  const res = await client.query("SELECT id, name FROM customers WHERE id = ANY($1::uuid[])", [ids]);
+  return Object.fromEntries(res.rows.map((r) => [r.id, r.name]));
 }
 
 export async function previewAction(
@@ -245,5 +252,6 @@ export async function previewAction(
   if (!row) return null;
 
   const preview = row.status === "pending" ? await dryRun(client, row.sql_text, row.args) : null;
-  return { id, ...row, preview };
+  const customers = await customerNames(client, preview?.rows ?? []);
+  return { id, ...row, preview, customers };
 }
