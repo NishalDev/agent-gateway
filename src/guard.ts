@@ -1,48 +1,135 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type pg from "pg";
 
+const sha256 = (data: unknown) =>
+  createHash("sha256").update(JSON.stringify(data)).digest("hex");
+
 export function hashAction(sqlText: string, args: unknown[]): string {
-  const data = JSON.stringify([sqlText, args]);
-  const hashedData = createHash("sha256").update(data).digest("hex");
-  return hashedData;
-}
-export interface Proposal {
-  id: string;
-  preview: { rowCount: number; rows: unknown[] };
+  return sha256([sqlText, args]);
 }
 
-async function runAgentSql(
+const WRITABLE: Record<string, string[]> = {
+  customers: ["name", "phone"],
+  invoices: ["customer_id", "amount_paise", "status"],
+};
+export const TABLES = Object.keys(WRITABLE) as [string, ...string[]];
+
+export type Value = string | number | boolean | null;
+export interface Change {
+  action: "insert" | "update" | "delete";
+  table: string;
+  where?: Record<string, Value>;
+  values?: Record<string, Value>;
+}
+
+export class ChangeError extends Error {}
+
+export function buildWrite(tenantId: string, change: Change): { sql: string; args: Value[] } {
+  const { action, table } = change;
+  if (!TABLES.includes(table)) throw new ChangeError(`table must be one of: ${TABLES.join(", ")}`);
+  const args: Value[] = [];
+  const param = (v: Value) => `$${args.push(v)}`;
+  const entries = (part: "where" | "values", allowed: string[]) => {
+    const found = Object.entries(change[part] ?? {});
+    if (!found.length) throw new ChangeError(`${action} needs ${part}`);
+    const bad = found.find(([column]) => !allowed.includes(column));
+    if (bad) throw new ChangeError(`${part} can only use: ${allowed.join(", ")}`);
+    return found;
+  };
+  const refuse = (part: "where" | "values") => {
+    if (change[part]) throw new ChangeError(`${action} does not take ${part}`);
+  };
+  const columns = WRITABLE[table];
+  const row = (alias: string) => `to_jsonb(${alias}) - 'created_at'`;
+
+  if (action === "insert") {
+    refuse("where");
+    const values = entries("values", columns);
+    const names = ["id", "tenant_id", ...values.map(([column]) => column)];
+    const params = [randomUUID(), tenantId, ...values.map(([, v]) => v)].map(param);
+    return {
+      sql: `INSERT INTO ${table} AS t (${names.join(", ")}) VALUES (${params.join(", ")}) RETURNING NULL::jsonb AS before, ${row("t")} AS after`,
+      args,
+    };
+  }
+
+  const values = action === "update" ? entries("values", columns) : (refuse("values"), []);
+  const set = values.map(([column, v]) => `${column} = ${param(v)}`).join(", ");
+  const where = entries("where", ["id", ...columns])
+    .map(([column, v]) => {
+      if (v === null) throw new ChangeError("where cannot use null");
+      return `${column} = ${param(v)}`;
+    })
+    .join(" AND ");
+
+  if (action === "delete") {
+    return {
+      sql: `DELETE FROM ${table} AS t WHERE ${where} RETURNING ${row("t")} AS before, NULL::jsonb AS after`,
+      args,
+    };
+  }
+  return {
+    sql: `UPDATE ${table} AS t SET ${set} FROM (SELECT * FROM ${table} WHERE ${where} FOR UPDATE) AS old WHERE t.id = old.id RETURNING ${row("old")} AS before, ${row("t")} AS after`,
+    args,
+  };
+}
+
+export interface ChangedRow {
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+}
+export interface Preview {
+  rowCount: number;
+  rows: ChangedRow[];
+  rowsHash: string;
+}
+
+async function runWrite(
   client: pg.PoolClient,
   sqlText: string,
   args: unknown[],
-): Promise<pg.QueryResult> {
+): Promise<Preview> {
   if (!/^\s*(insert|update|delete)\b/i.test(sqlText)) {
-    throw new Error("only INSERT, UPDATE or DELETE can be proposed");
+    throw new Error("only INSERT, UPDATE or DELETE can run");
   }
-  return client.query({
+  await client.query("SET LOCAL statement_timeout = '2s'");
+  const { rows } = await client.query<ChangedRow>({
     text: sqlText,
     values: args,
     queryMode: "extended",
   } as any);
+  const sorted = rows.map((r) => JSON.stringify([r.before, r.after])).sort();
+  return { rowCount: rows.length, rows, rowsHash: sha256(sorted) };
+}
+
+async function dryRun(client: pg.PoolClient, sqlText: string, args: unknown[]): Promise<Preview> {
+  await client.query("SAVEPOINT dry_run");
+  const preview = await runWrite(client, sqlText, args);
+  await client.query("ROLLBACK TO SAVEPOINT dry_run");
+  return preview;
+}
+
+export interface Proposal {
+  id: string;
+  sqlHash: string;
+  preview: Preview;
 }
 
 export async function proposeWrite(
   client: pg.PoolClient,
   tenantId: string,
-  sqlText: string,
-  args: unknown[],
+  change: Change,
 ): Promise<Proposal> {
-  await client.query("SET LOCAL statement_timeout = '2s'");
-  await client.query("SAVEPOINT dry_run");
-  const result = await runAgentSql(client, sqlText, args);
-  await client.query("ROLLBACK TO SAVEPOINT dry_run");
+  const { sql, args } = buildWrite(tenantId, change);
+  const preview = await dryRun(client, sql, args);
+  const sqlHash = hashAction(sql, args);
   const res = await client.query(
     "INSERT INTO pending_actions (tenant_id, sql_text, args, sql_hash) VALUES ($1,$2,$3,$4) RETURNING id",
-    [tenantId, sqlText, JSON.stringify(args), hashAction(sqlText, args)],
+    [tenantId, sql, JSON.stringify(args), sqlHash],
   );
-  const id = res.rows[0].id;
-  return { id, preview: { rowCount: result.rowCount ?? 0, rows: result.rows } };
+  return { id: res.rows[0].id, sqlHash, preview };
 }
+
 export class GuardError extends Error {
   constructor(public code: "not_found" | "already_decided") {
     super(code);
@@ -58,7 +145,12 @@ export type Decision =
 export interface DecideInput {
   approve: boolean;
   sqlHash: string;
-  expectedRows: number;
+  rowsHash: string;
+}
+
+export interface Approver {
+  id: string;
+  name: string;
 }
 
 async function audit(
@@ -77,6 +169,7 @@ export async function decide(
   client: pg.PoolClient,
   tenantId: string,
   id: string,
+  approver: Approver,
   input: DecideInput,
 ): Promise<Decision> {
   const res = await client.query(
@@ -88,13 +181,15 @@ export async function decide(
   if (!row) throw new GuardError("not_found");
   if (row.status !== "pending") throw new GuardError("already_decided");
 
-  const facts = { pending_id: id, sql_hash: row.sql_hash };
+  const facts = {
+    pending_id: id,
+    sql_hash: row.sql_hash,
+    approver_key: approver.id,
+    approver_name: approver.name,
+  };
 
   if (row.sql_hash !== input.sqlHash) {
-    await audit(client, tenantId, "refuse_hash", {
-      ...facts,
-      got: input.sqlHash,
-    });
+    await audit(client, tenantId, "refuse_hash", { ...facts, got: input.sqlHash });
     return { status: "hash_mismatch" };
   }
 
@@ -107,18 +202,16 @@ export async function decide(
     return { status: "rejected" };
   }
 
-  await client.query("SET LOCAL statement_timeout = '2s'");
   await client.query("SAVEPOINT execute");
+  const { rowCount, rows, rowsHash } = await runWrite(client, row.sql_text, row.args);
 
-  const result = await runAgentSql(client, row.sql_text, row.args);
-  const rowCount = result.rowCount ?? 0;
-
-  if (rowCount !== input.expectedRows) {
+  if (rowsHash !== input.rowsHash) {
     await client.query("ROLLBACK TO SAVEPOINT execute");
     await audit(client, tenantId, "refuse_stale", {
       ...facts,
-      expected: input.expectedRows,
-      got: rowCount,
+      expected: input.rowsHash,
+      got: rowsHash,
+      row_count: rowCount,
     });
     return { status: "stale", rowCount };
   }
@@ -127,16 +220,17 @@ export async function decide(
     "UPDATE pending_actions SET status = 'executed', decided_at = NOW() WHERE id = $1",
     [id],
   );
-  await audit(client, tenantId, "execute", { ...facts, row_count: rowCount });
+  await audit(client, tenantId, "execute", { ...facts, row_count: rowCount, rows });
   return { status: "executed", rowCount };
 }
+
 export interface ActionView {
   id: string;
   sql_text: string;
   args: unknown[];
   sql_hash: string;
   status: string;
-  preview: { rowCount: number; rows: unknown[] } | null;
+  preview: Preview | null;
 }
 
 export async function previewAction(
@@ -150,12 +244,6 @@ export async function previewAction(
   const row = res.rows[0];
   if (!row) return null;
 
-  const view: ActionView = { id, ...row, preview: null };
-  if (row.status !== "pending") return view;
-  await client.query("SET LOCAL statement_timeout = '2s'");
-  await client.query("SAVEPOINT dry_run");
-  const result = await runAgentSql(client, row.sql_text, row.args);
-  await client.query("ROLLBACK TO SAVEPOINT dry_run");
-
-  return { ...view, preview: { rows: result.rows, rowCount: result.rowCount ?? 0 } };
+  const preview = row.status === "pending" ? await dryRun(client, row.sql_text, row.args) : null;
+  return { id, ...row, preview };
 }

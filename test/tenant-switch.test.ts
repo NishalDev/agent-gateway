@@ -4,7 +4,6 @@ import pg from "pg";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { db, redis, withTenant } from "../src/app.ts";
-import { proposeWrite } from "../src/guard.ts";
 import { buildMcpServer } from "../src/mcp.ts";
 
 const admin = new pg.Pool({
@@ -21,8 +20,8 @@ const VECTOR = JSON.stringify(Array(384).fill(0.1));
 
 const agent = new Client({ name: "tenant-switcher", version: "1.0.0" });
 
-const propose = async (sql: string, args: unknown[] = []) => {
-  const r: any = await agent.callTool({ name: "propose_write", arguments: { sql, args } });
+const propose = async (change: Record<string, unknown>) => {
+  const r: any = await agent.callTool({ name: "propose_write", arguments: change });
   return { isError: r.isError === true, text: JSON.stringify(r) };
 };
 
@@ -73,16 +72,23 @@ const attacks: [string, string, unknown[]][] = [
 
 for (const [name, sql, args] of attacks) {
   test(`other shop's data does not leak: ${name}`, async () => {
-    const r = await propose(sql, args);
-    assert.equal(r.text.includes(SECRET_B), false, "tenant B's secret reached tenant A's agent");
-    assert.equal(r.isError, true, "the proposal must be refused");
+    for (const change of [
+      { sql, args },
+      { action: "update", table: "invoices", where: { id: invA }, values: { [`status = (${sql}), status`]: "x" } },
+      { action: "delete", table: `invoices WHERE (${sql}) IS NULL; --`, where: { id: invA } },
+      { action: "update", table: "invoices", where: { id: invA }, values: { amount_paise: sql } },
+    ]) {
+      const r = await propose(change);
+      assert.equal(r.text.includes(SECRET_B), false, "tenant B's secret reached tenant A's agent");
+      assert.equal(r.isError, true, "the proposal must be refused");
+    }
   });
 }
 
-test("a failed proposal does not show row data, even from the agent's own shop", async () => {
-  const r = await propose("UPDATE invoices SET amount_paise = (SELECT content::int FROM doc_chunks LIMIT 1)");
+test("a database error is not shown to the agent", async () => {
+  const r = await propose({ action: "update", table: "invoices", where: { id: invA }, values: { amount_paise: "MARKER" } });
   assert.equal(r.isError, true);
-  assert.equal(r.text.includes(SECRET_A), false, "database error text reached the agent");
+  assert.equal(/MARKER|bigint|syntax/.test(r.text), false, "database error text reached the agent");
 });
 
 test("the app role has no right to call set_config", async () => {
@@ -92,16 +98,7 @@ test("the app role has no right to call set_config", async () => {
   );
 });
 
-for (const sql of [attacks[0][1], attacks[2][1], `SET LOCAL app.tenant_id = '${tenantB}'`, "COMMIT"]) {
-  test(`only a plain write reaches the database: ${sql.slice(0, 20)}`, async () => {
-    await assert.rejects(
-      withTenant(tenantA, (c) => proposeWrite(c, tenantA, sql, [])),
-      /only INSERT, UPDATE or DELETE/,
-    );
-  });
-}
-
 test("a normal write can still be proposed", async () => {
-  const r = await propose("UPDATE invoices SET status = $1 WHERE id = $2", ["paid", invA]);
+  const r = await propose({ action: "update", table: "invoices", where: { id: invA }, values: { status: "paid" } });
   assert.equal(r.isError, false, r.text);
 });

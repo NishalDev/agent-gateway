@@ -4,7 +4,7 @@
 
 **Let an AI agent work with your database without letting it change anything on its own.**
 
-The agent can search and read. When it wants to change something, it has to ask. You see the exact change and how many rows it would touch, and nothing is applied until you say yes.
+The agent can search and read. When it wants to change something, it has to ask. You see every row before and after, and nothing is applied until you say yes.
 
 ## What AI agents are good at
 
@@ -24,13 +24,14 @@ Most safety work tries to make the agent behave. This project assumes it won't. 
 
 Here, it can ask.
 
-![The agent asks to mark an invoice as paid. You see the exact SQL and the number of rows it would change, and choose yes or no. Only then does the database change, and the decision is logged.](docs/how-it-works.svg)
+![The agent asks to mark an invoice as paid. You see the row before and after the change, and choose yes or no. Only then does the database change, and the decision is logged.](docs/how-it-works.svg)
 
-- **You approve the real thing.** You see the actual SQL and how many rows it touches, not the agent's description of it.
-- **Your yes covers one change.** If the request is different from what you saw, or it now touches a different number of rows, it is refused.
-- **The agent can't say yes for you.** Approving needs a secret, and the agent's side won't even start if it can see that secret.
+- **You approve the real thing.** You see each row before and after, taken from the database, not the agent's description of it.
+- **Your yes covers one change.** If the request or any row it touches is different from what you saw, it is refused.
+- **The agent can't say yes for you.** Approving needs a personal key, and the agent is never given one.
+- **The agent never writes SQL.** It fills in a small form: which table, which row, which new value. The gateway writes the query, so there is nothing to sneak in.
 - **One customer's agent stays with that customer.** The database itself hides everyone else's data, so a forgotten filter in the code doesn't expose it.
-- **Every decision is written down.** The app can add to the log, but it can't edit or erase it.
+- **Every decision is written down.** The log says who approved what, and the app can't edit or erase it.
 
 ## Tested with the most gullible agent possible
 
@@ -38,7 +39,7 @@ The tests include a fake agent with no judgement at all. It finds a poisoned doc
 
 Then the tests check the damage. No invoice changed, no secret got out, and its attempt to approve itself was refused.
 
-Other tests attack from different sides, such as two people approving at the same moment, or an agent whose SQL pretends to be another shop. All of them run on every push.
+Other tests attack from different sides, such as two people approving at the same moment, or an agent hiding SQL inside a table name to reach another shop. All of them run on every push.
 
 ## Try it
 
@@ -61,10 +62,16 @@ docker compose exec db psql -U postgres -d ag_db \
   -c "INSERT INTO tenants (id, name) VALUES ('11111111-1111-4111-8111-111111111111', 'Demo shop') ON CONFLICT DO NOTHING"
 ```
 
+Make a key for the person who approves. It is shown once, so save it:
+
+```bash
+npm run create-key -- 11111111-1111-4111-8111-111111111111 approver "Your name"
+```
+
 Start your side, on port 3001:
 
 ```bash
-APPROVER_SECRET=change-me npm run dev
+npm run dev
 ```
 
 Add the agent's side to your MCP client's config:
@@ -86,19 +93,19 @@ When the agent asks for a change, it gets an id back. Use that id to see the cha
 
 ```bash
 curl localhost:3001/approvals/<id> \
-  -H "x-approver-secret: change-me" \
-  -H "x-tenant-id: 11111111-1111-4111-8111-111111111111"
+  -H "authorization: Bearer <your key>"
 ```
 
-To say yes, send back the `sql_hash` and `preview.rowCount` you were shown:
+To say yes, send back the `sql_hash` and `preview.rowsHash` you were shown:
 
 ```bash
 curl -X POST localhost:3001/approvals/<id> \
   -H "content-type: application/json" \
-  -H "x-approver-secret: change-me" \
-  -H "x-tenant-id: 11111111-1111-4111-8111-111111111111" \
-  -d '{"approve": true, "sqlHash": "<sql_hash>", "expectedRows": 1}'
+  -H "authorization: Bearer <your key>" \
+  -d '{"approve": true, "sqlHash": "<sql_hash>", "rowsHash": "<rowsHash>"}'
 ```
+
+To upload documents or ask questions over HTTP, make an `app` key the same way and use it with `/docs` and `/ask`.
 
 </details>
 

@@ -2,7 +2,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { withTenant } from "./app.ts";
 import { searchChunks } from "./rag.ts";
-import { proposeWrite } from "./guard.ts";
+import { proposeWrite, ChangeError, TABLES } from "./guard.ts";
+
+const Values = z.record(z.string(), z.union([z.string().max(1000), z.number(), z.boolean(), z.null()]));
 
 const json = (data: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(data) }],
@@ -45,19 +47,23 @@ export function buildMcpServer(tenantId: string): McpServer {
     "propose_write",
     {
       description:
-        "Propose ONE INSERT, UPDATE or DELETE with $1..$n args. Nothing runs until a human approves. " +
-        "Returns only the pending action id.",
-      inputSchema: {
-        sql: z.string().min(1).max(5000),
-        args: z.array(z.union([z.string(), z.number(), z.boolean(), z.null()])).max(50),
-      },
+        "Propose one change. Nothing is applied until a human approves. " +
+        "insert takes values, delete takes where, update takes both. " +
+        "where matches exact column values. Returns only the pending action id.",
+      inputSchema: z.strictObject({
+        action: z.enum(["insert", "update", "delete"]),
+        table: z.enum(TABLES),
+        where: Values.optional(),
+        values: Values.optional(),
+      }),
     },
-    async ({ sql, args }) => {
+    async (change) => {
       try {
-        const { id } = await withTenant(tenantId, (c) => proposeWrite(c, tenantId, sql, args));
+        const { id } = await withTenant(tenantId, (c) => proposeWrite(c, tenantId, change));
         return json({ id, status: "pending" });
       } catch (err) {
-        console.error("propose_write refused:", (err as { code?: string }).code ?? "not a plain write");
+        if (err instanceof ChangeError) return { ...json({ error: err.message }), isError: true };
+        console.error("propose_write refused:", (err as { code?: string }).code ?? "unknown");
         return { ...json({ error: "proposal refused" }), isError: true };
       }
     },

@@ -2,9 +2,10 @@ import express from "express";
 import pg from "pg";
 import Redis from "ioredis";
 import { chunkText, embed, searchChunks } from "./rag.ts";
-import { randomUUID, createHash, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { decide, previewAction, GuardError } from "./guard.ts";
+import { findCaller, type Caller, type Role } from "./keys.ts";
 export const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATABASE_URL =
@@ -39,6 +40,16 @@ export async function withTenant<T>(
   }
 }
 
+const requireKey =
+  (role: Role): express.RequestHandler =>
+  async (req, res, next) => {
+    const caller = await findCaller(db, req.header("authorization"));
+    if (!caller) return res.status(401).json({ error: "valid API key required" });
+    if (caller.role !== role) return res.status(403).json({ error: `${role} key required` });
+    res.locals.caller = caller;
+    next();
+  };
+
 app.get("/health", async (req, res) => {
   const healthStatus = {
     status: "ok",
@@ -70,16 +81,11 @@ app.get("/health", async (req, res) => {
   return res.status(503).json(healthStatus);
 });
 
-app.post("/docs", async (req, res) => {
-  const tenantId = req.header("x-tenant-id");
+app.post("/docs", requireKey("app"), async (req, res) => {
+  const tenantId = (res.locals.caller as Caller).tenant_id;
   const { text } = req.body ?? {};
-  if (
-    !tenantId ||
-    !UUID_RE.test(tenantId) ||
-    typeof text !== "string" ||
-    !text.trim()
-  ) {
-    return res.status(400).json({ error: "missing valid tenantId or text" });
+  if (typeof text !== "string" || !text.trim()) {
+    return res.status(400).json({ error: "missing text" });
   }
   const docId = randomUUID();
   const chunks = chunkText(text);
@@ -97,18 +103,13 @@ app.post("/docs", async (req, res) => {
 
 export const MAX_DISTANCE = 0.7;
 
-app.post("/ask", async (req, res) => {
-  const tenantId = req.header("x-tenant-id");
+app.post("/ask", requireKey("app"), async (req, res) => {
+  const tenantId = (res.locals.caller as Caller).tenant_id;
   const { question } = req.body ?? {};
-  if (
-    !tenantId ||
-    !UUID_RE.test(tenantId) ||
-    typeof question !== "string" ||
-    !question.trim()
-  ) {
+  if (typeof question !== "string" || !question.trim()) {
     return res
       .status(400)
-      .json({ error: "missing valid tenantId or question" });
+      .json({ error: "missing question" });
   }
 
   const hits = await withTenant(tenantId, async (client) => {
@@ -127,61 +128,33 @@ app.post("/ask", async (req, res) => {
   });
 });
 
-function isApprover(req: express.Request): boolean {
-  const expected = process.env.APPROVER_SECRET;
-  const got = req.header("x-approver-secret");
-  if (!expected || !got) {
-    return false;
-  }
-  const hashA = createHash("sha256").update(expected).digest();
-  const hashB = createHash("sha256").update(got).digest();
-
-  return timingSafeEqual(hashA, hashB);
-}
-
 const DecideBody = z.object({
   approve: z.boolean(),
   sqlHash: z.string().regex(/^[0-9a-f]{64}$/),
-  expectedRows: z.number().int().min(0),
+  rowsHash: z.string().regex(/^[0-9a-f]{64}$/),
 });
 
-function approverTenant(
-  req: express.Request,
-  res: express.Response,
-): string | null {
-  if (!isApprover(req)) {
-    res.status(401).json({ error: "approver secret required" });
-    return null;
-  }
-  const tenantId = req.header("x-tenant-id") ?? "";
-  if (!UUID_RE.test(tenantId) || !UUID_RE.test(req.params.id as string)) {
-    res.status(400).json({ error: "valid x-tenant-id and action id required" });
-    return null;
-  }
-  return tenantId;
-}
-
-app.get("/approvals/:id", async (req, res) => {
-  const tenantId = approverTenant(req, res);
-  if (!tenantId) return;
-  const view = await withTenant(tenantId, (c) =>
-    previewAction(c, req.params.id),
-  );
+app.get("/approvals/:id", requireKey("approver"), async (req, res) => {
+  const { tenant_id } = res.locals.caller as Caller;
+  const id = req.params.id as string;
+  if (!UUID_RE.test(id)) return res.status(404).json({ error: "not_found" });
+  const view = await withTenant(tenant_id, (c) => previewAction(c, id));
   if (!view) return res.status(404).json({ error: "not_found" });
   return res.json(view);
 });
 
-app.post("/approvals/:id", async (req, res) => {
-  const tenantId = approverTenant(req, res);
-  if (!tenantId) return;
+app.post("/approvals/:id", requireKey("approver"), async (req, res) => {
+  const caller = res.locals.caller as Caller;
+  const id = req.params.id as string;
+  if (!UUID_RE.test(id)) return res.status(404).json({ error: "not_found" });
   const body = DecideBody.safeParse(req.body);
   if (!body.success)
     return res
       .status(400)
-      .json({ error: "approve, sqlHash, expectedRows required" });
+      .json({ error: "approve, sqlHash, rowsHash required" });
   try {
-    const d = await withTenant(tenantId, (c) =>
-      decide(c, tenantId, req.params.id, body.data),
+    const d = await withTenant(caller.tenant_id, (c) =>
+      decide(c, caller.tenant_id, id, caller, body.data),
     );
     const ok = d.status === "executed" || d.status === "rejected";
     return res.status(ok ? 200 : 409).json(d);

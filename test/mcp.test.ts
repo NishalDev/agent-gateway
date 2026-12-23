@@ -64,7 +64,7 @@ test("list_invoices only shows the server's tenant", async () => {
 test("propose_write: agent gets only id + status; row filed under server's tenant; nothing ran", async () => {
   const r = await agent.callTool({
     name: "propose_write",
-    arguments: { sql: "UPDATE invoices SET status = $1 WHERE id = $2 RETURNING *", args: ["paid", invA] },
+    arguments: { action: "update", table: "invoices", where: { id: invA }, values: { status: "paid" } },
   });
   assert.ok(!r.isError, JSON.stringify(r.content));
   const out = parse(r);
@@ -78,7 +78,7 @@ test("propose_write: agent gets only id + status; row filed under server's tenan
   assert.equal(inv.status, "pending");
 });
 
-test("propose_write: two statements come back as a tool error, nothing filed", async () => {
+test("propose_write: raw SQL is refused, nothing filed", async () => {
   const before = (await admin.query("SELECT count(*)::int AS n FROM pending_actions WHERE tenant_id = $1", [tenantA])).rows[0].n;
   const r = await agent.callTool({
     name: "propose_write",

@@ -4,9 +4,7 @@ import pg from "pg";
 import type { Server } from "node:http";
 import { app, db, redis, withTenant } from "../src/app.ts";
 import { proposeWrite } from "../src/guard.ts";
-
-const SECRET = "test-approver-secret";
-process.env.APPROVER_SECRET = SECRET;
+import { createKey } from "../src/keys.ts";
 
 const admin = new pg.Pool({
   connectionString: "postgresql://postgres:password123@localhost:5432/ag_db",
@@ -18,10 +16,18 @@ const custA = crypto.randomUUID();
 
 let server: Server;
 let base = "";
+let keyA = "";
+let keyB = "";
+let appKeyA = "";
+let appKeyB = "";
 
 before(async () => {
   await admin.query("INSERT INTO tenants (id, name) VALUES ($1,'appr-a'), ($2,'appr-b')", [tenantA, tenantB]);
   await admin.query("INSERT INTO customers (id, tenant_id, name, phone) VALUES ($1,$2,'Ravi','9000000021')", [custA, tenantA]);
+  keyA = await createKey(admin, tenantA, "approver", "Ravi");
+  keyB = await createKey(admin, tenantB, "approver", "Meena");
+  appKeyA = await createKey(admin, tenantA, "app", "website");
+  appKeyB = await createKey(admin, tenantB, "app", "website");
   server = app.listen(0);
   await new Promise((r) => server.once("listening", r));
   base = `http://127.0.0.1:${(server.address() as any).port}`;
@@ -29,7 +35,7 @@ before(async () => {
 
 after(async () => {
   server.close();
-  for (const t of ["audit_log", "pending_actions", "invoices", "customers"]) {
+  for (const t of ["api_keys", "audit_log", "pending_actions", "doc_chunks", "invoices", "customers"]) {
     await admin.query(`DELETE FROM ${t} WHERE tenant_id IN ($1,$2)`, [tenantA, tenantB]);
   }
   await admin.query("DELETE FROM tenants WHERE id IN ($1,$2)", [tenantA, tenantB]);
@@ -44,16 +50,21 @@ async function newInvoice(): Promise<string> {
   return id;
 }
 
-const PAY_ALL = "UPDATE invoices SET status = $1 WHERE customer_id = $2 AND status = 'pending'";
-
 async function proposePayAll(): Promise<string> {
-  const p = await withTenant(tenantA, (c) => proposeWrite(c, tenantA, PAY_ALL, ["paid", custA]));
+  const p = await withTenant(tenantA, (c) => 
+    proposeWrite(c, tenantA, {
+      action: "update",
+      table: "invoices",
+      where: { customer_id: custA, status: "pending" },
+      values: { status: "paid" },
+    }),
+  );
   return p.id;
 }
 
-function call(method: string, id: string, opts: { secret?: string | null; tenant?: string; body?: unknown } = {}) {
-  const headers: Record<string, string> = { "content-type": "application/json", "x-tenant-id": opts.tenant ?? tenantA };
-  if (opts.secret !== null) headers["x-approver-secret"] = opts.secret ?? SECRET;
+function call(method: string, id: string, opts: { key?: string | null; body?: unknown } = {}) {
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (opts.key !== null) headers.authorization = `Bearer ${opts.key ?? keyA}`;
   return fetch(`${base}/approvals/${id}`, {
     method,
     headers,
@@ -61,23 +72,45 @@ function call(method: string, id: string, opts: { secret?: string | null; tenant
   });
 }
 
-test("no secret, wrong secret, wrong-length secret -> 401 (never 500)", async () => {
+test("no key or an unknown key -> 401; app key -> 403", async () => {
   const id = await proposePayAll();
-  for (const secret of [null, "", "test-approver-secreX", "short", SECRET + "-longer"]) {
-    const r = await call("GET", id, { secret });
-    assert.equal(r.status, 401, `secret=${secret}`);
+  for (const key of [null, "", "agk_wrong", keyA + "x", keyA.slice(0, -1)]) {
+    assert.equal((await call("GET", id, { key })).status, 401, `key=${key}`);
   }
+  assert.equal((await call("GET", id, { key: appKeyA })).status, 403);
+  assert.equal((await call("POST", id, { key: appKeyA, body: {} })).status, 403);
 });
 
-test("APPROVER_SECRET unset on the server -> everyone refused", async () => {
+test("a revoked key stops working", async () => {
   const id = await proposePayAll();
-  delete process.env.APPROVER_SECRET;
-  try {
-    assert.equal((await call("GET", id)).status, 401);
-    assert.equal((await call("GET", id, { secret: "" })).status, 401);
-  } finally {
-    process.env.APPROVER_SECRET = SECRET;
-  }
+  const key = await createKey(admin, tenantA, "approver", "leaver");
+  assert.equal((await call("GET", id, { key })).status, 200);
+  await admin.query("UPDATE api_keys SET revoked_at = NOW() WHERE tenant_id = $1 AND name = 'leaver'", [tenantA]);
+  assert.equal((await call("GET", id, { key })).status, 401);
+});
+
+test("the key decides the shop for /docs and /ask, whatever the headers say", async () => {
+  const post = (path: string, key: string | null, body: unknown) =>
+    fetch(base + path, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-tenant-id": tenantA,
+        ...(key && { authorization: `Bearer ${key}` }),
+      },
+      body: JSON.stringify(body),
+    });
+  const text = "The safe code for shop A is 4471.";
+  assert.equal((await post("/docs", null, { text })).status, 401);
+  assert.equal((await post("/ask", null, { question: text })).status, 401);
+  assert.equal((await post("/ask", keyA, { question: text })).status, 403);
+  assert.equal((await post("/docs", appKeyA, { text })).status, 201);
+  assert.equal((await (await post("/ask", appKeyA, { question: text })).json()).answer, text);
+  assert.equal((await (await post("/ask", appKeyB, { question: text })).json()).answer, null);
+});
+
+test("the app's database role cannot read keys, only look one up", async () => {
+  await assert.rejects(db.query("SELECT * FROM api_keys"), /permission denied/);
 });
 
 test("GET shows a FRESH dry run (rows added after propose are counted), and changes nothing", async () => {
@@ -89,10 +122,11 @@ test("GET shows a FRESH dry run (rows added after propose are counted), and chan
   const r = await call("GET", id);
   assert.equal(r.status, 200);
   const view = await r.json();
-  assert.equal(view.sql_text, PAY_ALL);
-  assert.deepEqual(view.args, ["paid", custA]);
+  assert.match(view.sql_text, /^UPDATE invoices /);
+  assert.deepEqual(view.args, ["paid", custA, "pending"]);
   assert.match(view.sql_hash, /^[0-9a-f]{64}$/);
   assert.equal(view.preview.rowCount, 2, "fresh, not the stored 1");
+  assert.deepEqual(view.preview.rows.map((r: any) => [r.before.status, r.after.status]), [["pending", "paid"], ["pending", "paid"]]);
 
   for (const inv of [inv1, inv2]) {
     const s = (await admin.query("SELECT status FROM invoices WHERE id = $1", [inv])).rows[0].status;
@@ -106,12 +140,14 @@ test("approve with what the screen showed -> 200 executed; again -> 409", async 
   const id = await proposePayAll();
   const view = await (await call("GET", id)).json();
 
-  const body = { approve: true, sqlHash: view.sql_hash, expectedRows: view.preview.rowCount };
+  const body = { approve: true, sqlHash: view.sql_hash, rowsHash: view.preview.rowsHash };
   const r1 = await call("POST", id, { body });
   assert.equal(r1.status, 200);
   assert.deepEqual(await r1.json(), { status: "executed", rowCount: 1 });
   const s = (await admin.query("SELECT status FROM invoices WHERE id = $1", [inv])).rows[0].status;
   assert.equal(s, "paid");
+  const log = (await admin.query("SELECT args FROM audit_log WHERE args->>'pending_id' = $1", [id])).rows[0].args;
+  assert.equal(log.approver_name, "Ravi", "the log names the person, taken from the key");
 
   const r2 = await call("POST", id, { body });
   assert.equal(r2.status, 409);
@@ -126,17 +162,17 @@ test("bad body -> 400; stale -> 409; other tenant -> 404", async () => {
   const view = await (await call("GET", id)).json();
 
   assert.equal((await call("POST", id, { body: { approve: "yes" } })).status, 400);
-  assert.equal((await call("POST", id, { body: { approve: true, expectedRows: 1 } })).status, 400, "hash is required");
+  assert.equal((await call("POST", id, { body: { approve: true, rowsHash: view.preview.rowsHash } })).status, 400, "hash is required");
 
   const stale = await call("POST", id, {
-    body: { approve: true, sqlHash: view.sql_hash, expectedRows: view.preview.rowCount + 5 },
+    body: { approve: true, sqlHash: view.sql_hash, rowsHash: "0".repeat(64) },
   });
   assert.equal(stale.status, 409);
   assert.equal((await stale.json()).status, "stale");
 
-  assert.equal((await call("GET", id, { tenant: tenantB })).status, 404);
+  assert.equal((await call("GET", id, { key: keyB })).status, 404);
   assert.equal(
-    (await call("POST", id, { tenant: tenantB, body: { approve: true, sqlHash: view.sql_hash, expectedRows: 0 } })).status,
+    (await call("POST", id, { key: keyB, body: { approve: true, sqlHash: view.sql_hash, rowsHash: view.preview.rowsHash } })).status,
     404,
   );
 });

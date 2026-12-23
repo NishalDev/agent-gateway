@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { readFileSync } from "node:fs";
 import pg from "pg";
 import { app, db, redis } from "../src/app.ts";
+import { createKey } from "../src/keys.ts";
 
 type Q = { q: string; expect: string | null };
 const { docs, questions } = JSON.parse(
@@ -15,6 +16,9 @@ const admin = new pg.Pool({
   connectionString: "postgresql://postgres:password123@localhost:5432/ag_db",
 });
 const tenantId = crypto.randomUUID();
+const emptyTenant = crypto.randomUUID();
+let key = "";
+let emptyKey = "";
 const server = app.listen(0);
 await once(server, "listening");
 const base = `http://localhost:${(server.address() as AddressInfo).port}`;
@@ -22,22 +26,22 @@ const base = `http://localhost:${(server.address() as AddressInfo).port}`;
 const post = (path: string, body: object) =>
   fetch(base + path, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-tenant-id": tenantId },
+    headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
     body: JSON.stringify(body),
   });
 
 before(async () => {
-  await admin.query("INSERT INTO tenants (id, name) VALUES ($1,$2)", [
-    tenantId,
-    "eval",
-  ]);
+  await admin.query("INSERT INTO tenants (id, name) VALUES ($1,'eval'), ($2,'eval-empty')", [tenantId, emptyTenant]);
+  key = await createKey(admin, tenantId, "app", "evals");
+  emptyKey = await createKey(admin, emptyTenant, "app", "evals");
   for (const text of docs)
     assert.equal((await post("/docs", { text })).status, 201);
 });
 
 after(async () => {
   await admin.query("DELETE FROM doc_chunks WHERE tenant_id = $1", [tenantId]);
-  await admin.query("DELETE FROM tenants WHERE id = $1", [tenantId]);
+  await admin.query("DELETE FROM api_keys WHERE tenant_id IN ($1,$2)", [tenantId, emptyTenant]);
+  await admin.query("DELETE FROM tenants WHERE id IN ($1,$2)", [tenantId, emptyTenant]);
   await admin.end();
   await new Promise((r) => server.close(r));
   await db.end();
@@ -68,7 +72,7 @@ test("RAG evals: right source for answerable, refusal for unanswerable", async (
 test("tenant with no docs → 200 refusal, not a 500", async () => {
   const res = await fetch(base + "/ask", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-tenant-id": crypto.randomUUID() },
+    headers: { "content-type": "application/json", authorization: `Bearer ${emptyKey}` },
     body: JSON.stringify({ question: "How long do refunds take?" }),
   });
   assert.equal(res.status, 200);

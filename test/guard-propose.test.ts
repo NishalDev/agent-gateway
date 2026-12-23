@@ -2,7 +2,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
 import { db, redis, withTenant } from "../src/app.ts";
-import { hashAction, proposeWrite } from "../src/guard.ts";
+import { buildWrite, ChangeError, hashAction, previewAction, proposeWrite, type Change } from "../src/guard.ts";
 
 const admin = new pg.Pool({
   connectionString: "postgresql://postgres:password123@localhost:5432/ag_db",
@@ -13,7 +13,7 @@ const tenantB = crypto.randomUUID();
 const customerA = crypto.randomUUID();
 const invoiceA = crypto.randomUUID();
 
-const PAY = "UPDATE invoices SET status = $1 WHERE id = $2 RETURNING id, status";
+const PAY: Change = { action: "update", table: "invoices", where: { id: invoiceA }, values: { status: "paid" } };
 
 before(async () => {
   await admin.query(
@@ -44,39 +44,70 @@ const invoiceStatus = async () =>
   (await admin.query("SELECT status FROM invoices WHERE id = $1", [invoiceA])).rows[0].status;
 
 test("dry run shows the change, then rolls it back; pending row bound to hash", async () => {
-  const p = await withTenant(tenantA, (c) => proposeWrite(c, tenantA, PAY, ["paid", invoiceA]));
+  const p = await withTenant(tenantA, (c) => proposeWrite(c, tenantA, PAY));
 
   assert.equal(p.preview.rowCount, 1);
-  assert.deepEqual(p.preview.rows, [{ id: invoiceA, status: "paid" }]);
+  assert.equal(p.preview.rows[0].before!.status, "pending");
+  assert.equal(p.preview.rows[0].after!.status, "paid");
   assert.equal(await invoiceStatus(), "pending", "dry run must not commit");
 
   const row = (await admin.query("SELECT * FROM pending_actions WHERE id = $1", [p.id])).rows[0];
   assert.equal(row.tenant_id, tenantA);
   assert.equal(row.status, "pending");
   assert.deepEqual(row.args, ["paid", invoiceA]);
-  assert.equal(row.sql_hash, hashAction(PAY, ["paid", invoiceA]));
-});
-
-test("two statements with args = [] are refused, nothing stored", async () => {
-  const sneaky = "UPDATE invoices SET status = 'paid'; DELETE FROM invoices";
-  await assert.rejects(
-    withTenant(tenantA, (c) => proposeWrite(c, tenantA, sneaky, [])),
-    /multiple commands/,
-  );
-  assert.equal(await invoiceStatus(), "pending");
-  const n = (await admin.query("SELECT count(*)::int AS n FROM pending_actions WHERE sql_text = $1", [sneaky])).rows[0].n;
-  assert.equal(n, 0);
+  assert.equal(row.sql_hash, hashAction(row.sql_text, row.args));
+  assert.equal(row.sql_hash, p.sqlHash);
 });
 
 test("cross-tenant: tenant B's dry run can't see or touch tenant A's invoice", async () => {
-  const p = await withTenant(tenantB, (c) => proposeWrite(c, tenantB, PAY, ["paid", invoiceA]));
+  const p = await withTenant(tenantB, (c) => proposeWrite(c, tenantB, PAY));
   assert.equal(p.preview.rowCount, 0);
   assert.equal(await invoiceStatus(), "pending");
 });
 
-test("slow agent SQL is cut off by statement_timeout", async () => {
-  await assert.rejects(
-    withTenant(tenantA, (c) => proposeWrite(c, tenantA, "DELETE FROM invoices WHERE pg_sleep(5) IS NULL", [])),
-    /statement timeout/,
+const refused: [string, unknown][] = [
+  ["table that is not on the list", { action: "delete", table: "audit_log", where: { id: "x" } }],
+  ["SQL in the table name", { action: "delete", table: "invoices; DROP TABLE invoices", where: { id: "x" } }],
+  ["inherited object name as a table", { action: "delete", table: "constructor", where: { id: "x" } }],
+  ["tenant_id in values", { action: "update", table: "invoices", where: { id: "x" }, values: { tenant_id: tenantB } }],
+  ["tenant_id in where", { action: "delete", table: "invoices", where: { tenant_id: tenantB } }],
+  ["SQL in a column name", { action: "update", table: "invoices", where: { "id = id OR id": "x" }, values: { status: "paid" } }],
+  ["update without where", { action: "update", table: "invoices", values: { status: "paid" } }],
+  ["delete with empty where", { action: "delete", table: "invoices", where: {} }],
+  ["where null", { action: "delete", table: "customers", where: { phone: null } }],
+  ["insert with where", { action: "insert", table: "customers", where: { id: "x" }, values: { name: "x" } }],
+  ["delete with values", { action: "delete", table: "customers", where: { id: "x" }, values: { name: "x" } }],
+];
+for (const [name, change] of refused) {
+  test(`refused before any SQL is built: ${name}`, () => {
+    assert.throws(() => buildWrite(tenantA, change as Change), ChangeError);
+  });
+}
+
+test("SQL inside a value stays plain text", async () => {
+  const evil = "x'; DELETE FROM invoices; --";
+  const p = await withTenant(tenantA, (c) =>
+    proposeWrite(c, tenantA, { ...PAY, values: { status: evil } }),
   );
+  assert.equal(p.preview.rows[0].after!.status, evil);
+  assert.equal(await invoiceStatus(), "pending");
+});
+
+const stored = async (sql: string) => {
+  const id = crypto.randomUUID();
+  await admin.query(
+    "INSERT INTO pending_actions (id, tenant_id, sql_text, sql_hash) VALUES ($1,$2,$3,$4)",
+    [id, tenantA, sql, hashAction(sql, [])],
+  );
+  return withTenant(tenantA, (c) => previewAction(c, id));
+};
+
+test("stored SQL that is not one plain write never runs", async () => {
+  await assert.rejects(stored("SET LOCAL app.tenant_id = 'x'"), /only INSERT, UPDATE or DELETE/);
+  await assert.rejects(stored("COMMIT"), /only INSERT, UPDATE or DELETE/);
+  await assert.rejects(stored("DELETE FROM invoices; DELETE FROM customers"), /multiple commands/);
+});
+
+test("a slow write is cut off", async () => {
+  await assert.rejects(stored("DELETE FROM invoices WHERE pg_sleep(5) IS NULL"), /statement timeout/);
 });
