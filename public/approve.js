@@ -34,6 +34,24 @@ function title(view) {
   return `${word} ${count} ${count === 1 ? table.replace(/s$/, "") : table}`;
 }
 
+let shownAuto = "";
+function showAuto(auto, total, customers) {
+  const latest = `${total} ${auto[0]?.id}`;
+  if (latest === shownAuto) return;
+  shownAuto = latest;
+  document.querySelector("#auto").hidden = !auto.length;
+  const count = total > auto.length ? `latest ${auto.length} of ${total}` : total;
+  document.querySelector("#auto-title").textContent = `Done without asking you (${count})`;
+  document.querySelector("#auto-cards").replaceChildren(
+    ...auto.map(({ table, rows }) => {
+      const card = el("article");
+      const word = rows[0].before ? "Changed" : "Added";
+      card.append(el("h3", `${word} 1 ${table.replace(/s$/, "")}`), ...rows.map((row) => rowDetails(row, customers, true)));
+      return card;
+    }),
+  );
+}
+
 const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 
 const FIELDS = {
@@ -55,11 +73,12 @@ function field(label, name, { before, after }, format = show) {
   return [el("dt", label), dd];
 }
 
-function rowDetails(row, customers) {
+function rowDetails(row, customers, onlyChanges = false) {
   const names = Object.keys({ ...row.before, ...row.after });
   const main = el("dl", undefined, "main");
   for (const [name, { label, format = show }] of Object.entries(FIELDS)) {
-    if (names.includes(name)) main.append(...field(label, name, row, (value) => format(value, customers)));
+    const same = name !== "name" && row.before && row.after && row.before[name] === row.after[name];
+    if (names.includes(name) && !(onlyChanges && same)) main.append(...field(label, name, row, (value) => format(value, customers)));
   }
   const raw = el("dl");
   for (const name of names) raw.append(...field(name, name, row));
@@ -151,7 +170,8 @@ async function poll() {
       return;
     }
     if (!res.ok) throw new Error();
-    const { approver, ids } = await res.json();
+    const { approver, ids, auto, autoTotal, customers } = await res.json();
+    showAuto(auto, autoTotal, customers);
     document.querySelector("#who").textContent = approver;
     for (const id of ids) {
       if (cards.has(id)) continue;

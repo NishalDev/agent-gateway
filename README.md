@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/NishalDev/agent-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/NishalDev/agent-gateway/actions/workflows/ci.yml)
 
-**Let an AI agent work with your database without letting it change anything on its own.**
+**Let an AI agent work with your database, and keep the serious decisions for yourself.**
 
-The agent can search and read. When it wants to change something, it has to ask. You see every row before and after, and nothing is applied until you say yes.
+The agent can search and read. When it wants to change something, it has to ask. A few small changes go through on their own. For everything else, you see every row before and after, and nothing is applied until you say yes.
 
 ## What AI agents are good at
 
@@ -22,16 +22,19 @@ A better prompt won't fix this. The agent in the first story had been told the r
 
 Most safety work tries to make the agent behave. This project assumes it won't. Suppose the agent is wrong, lying, or working for someone else today: what can it still do?
 
-Here, it can ask.
+Here, it can ask. The gateway decides whether the answer needs you.
 
 ![The agent asks to mark an invoice as paid. You see the row before and after the change, and choose yes or no. Only then does the database change, and the decision is logged.](docs/how-it-works.svg)
 
+- **Small things don't wait for you.** Fixing one customer's name or adding a new unpaid invoice runs straight away and shows up in your list afterwards. Paying, deleting and everything else waits. So does a new phone number, because payment links and codes may be sent to it.
+- **Small things can't pile up.** Ten an hour per shop can run on their own. After that, those wait for you too.
+- **The agent doesn't choose what counts as small.** The gateway looks at the rows that would really change and decides. Anything it doesn't recognise waits.
 - **You approve the real thing.** You see each row before and after, taken from the database, not the agent's description of it.
 - **Your yes covers one change.** If the request or any row it touches is different from what you saw, it is refused.
 - **The agent can't say yes for you.** Approving needs a personal key, and the agent is never given one.
 - **The agent never writes SQL.** It fills in a small form: which table, which row, which new value. The gateway writes the query, so there is nothing to sneak in.
 - **One customer's agent stays with that customer.** The database itself hides everyone else's data, so a forgotten filter in the code doesn't expose it.
-- **Every decision is written down.** The log says who approved what, and the app can't edit or erase it.
+- **Every decision is written down.** The log says who approved what and what ran on its own, and the app can't edit or erase it.
 
 ## Tested with the most gullible agent possible
 
@@ -65,6 +68,8 @@ Scan the code it prints, using a phone on the same Wi-Fi. Then type a letter in 
 3. Tap **Look again**. The card comes back red, because it would now turn a refunded invoice into a paid one.
 
 <img src="docs/approval-page.png" width="300" alt="The approval page on a phone. A red card shows an invoice for Asha, 1,000 rupees, going from refunded to paid, with No and Yes buttons.">
+
+There is more to try: **n** fixes a customer's name without asking you, in **x** a poisoned document tells the agent to swap a customer's phone number, and **r** makes 12 small changes in a row to hit the limit. Try **n** before **r**, because **r** uses up the hour.
 
 Type **q** to quit and remove the demo data. The link holds a key and is not encrypted, so use the demo on a network you trust.
 
@@ -105,7 +110,7 @@ Add the agent's side to your MCP client's config:
 }
 ```
 
-When the agent asks for a change, it appears on the approval page. Open it with your key:
+When the agent asks for a change that needs you, it appears on the approval page. Open it with your key:
 
 ```
 http://localhost:3001/approve#key=<your key>

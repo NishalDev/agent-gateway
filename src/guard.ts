@@ -109,8 +109,29 @@ async function dryRun(client: pg.PoolClient, sqlText: string, args: unknown[]): 
   return preview;
 }
 
+export const AUTO_LIMIT = 10;
+
+function isLowSeverity({ action, table, where, values }: Change, { rowCount, rows }: Preview): boolean {
+  if (rowCount !== 1) return false;
+  if (action === "update" && table === "customers") {
+    const oneCustomer = Object.keys(where ?? {}).join() === "id";
+    const onlyName = Object.keys(values ?? {}).join() === "name";
+    return oneCustomer && onlyName && typeof values?.name === "string" && values.name.trim() !== "";
+  }
+  return action === "insert" && table === "invoices" && rows[0].after?.status === "pending";
+}
+
+async function underAutoLimit(client: pg.PoolClient, tenantId: string): Promise<boolean> {
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [tenantId]);
+  const res = await client.query(
+    "SELECT count(*)::int AS n FROM audit_log WHERE action = 'auto_execute' AND created_at > NOW() - INTERVAL '1 hour'",
+  );
+  return res.rows[0].n < AUTO_LIMIT;
+}
+
 export interface Proposal {
   id: string;
+  status: "pending" | "executed";
   sqlHash: string;
   preview: Preview;
 }
@@ -121,13 +142,28 @@ export async function proposeWrite(
   change: Change,
 ): Promise<Proposal> {
   const { sql, args } = buildWrite(tenantId, change);
-  const preview = await dryRun(client, sql, args);
+  await client.query("SAVEPOINT propose");
+  const preview = await runWrite(client, sql, args);
+  const runNow = isLowSeverity(change, preview) && (await underAutoLimit(client, tenantId));
+  if (!runNow) await client.query("ROLLBACK TO SAVEPOINT propose");
+
+  const status = runNow ? "executed" : "pending";
   const sqlHash = hashAction(sql, args);
   const res = await client.query(
-    "INSERT INTO pending_actions (tenant_id, sql_text, args, sql_hash) VALUES ($1,$2,$3,$4) RETURNING id",
-    [tenantId, sql, JSON.stringify(args), sqlHash],
+    "INSERT INTO pending_actions (tenant_id, sql_text, args, sql_hash, status, decided_at) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id",
+    [tenantId, sql, JSON.stringify(args), sqlHash, status, runNow ? new Date() : null],
   );
-  return { id: res.rows[0].id, sqlHash, preview };
+  const id = res.rows[0].id;
+  if (runNow) {
+    await audit(client, tenantId, "auto_execute", {
+      pending_id: id,
+      sql_hash: sqlHash,
+      table: change.table,
+      row_count: preview.rowCount,
+      rows: preview.rows,
+    });
+  }
+  return { id, status, sqlHash, preview };
 }
 
 export class GuardError extends Error {
@@ -238,6 +274,18 @@ async function customerNames(client: pg.PoolClient, rows: ChangedRow[]) {
   const ids = rows.flatMap((r) => [r.before?.customer_id, r.after?.customer_id]).filter(Boolean);
   const res = await client.query("SELECT id, name FROM customers WHERE id = ANY($1::uuid[])", [ids]);
   return Object.fromEntries(res.rows.map((r) => [r.id, r.name]));
+}
+
+export async function recentAuto(client: pg.PoolClient) {
+  const res = await client.query<{ id: string; table: string; rows: ChangedRow[] }>(
+    "SELECT id, args->>'table' AS table, args->'rows' AS rows FROM audit_log WHERE action = 'auto_execute' ORDER BY created_at DESC LIMIT 50",
+  );
+  const total = await client.query("SELECT count(*)::int AS n FROM audit_log WHERE action = 'auto_execute'");
+  return {
+    auto: res.rows,
+    autoTotal: total.rows[0].n,
+    customers: await customerNames(client, res.rows.flatMap((r) => r.rows)),
+  };
 }
 
 export async function previewAction(

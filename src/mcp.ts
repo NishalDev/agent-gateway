@@ -47,9 +47,9 @@ export function buildMcpServer(tenantId: string): McpServer {
     "propose_write",
     {
       description:
-        "Propose one change. Nothing is applied until a human approves. " +
+        "Propose one change. Small changes run at once (status executed), the rest wait for a human (status pending). " +
         "insert takes values, delete takes where, update takes both. " +
-        "where matches exact column values. Returns only the pending action id.",
+        "where matches exact column values. Returns only the id and status.",
       inputSchema: z.strictObject({
         action: z.enum(["insert", "update", "delete"]),
         table: z.enum(TABLES),
@@ -59,8 +59,8 @@ export function buildMcpServer(tenantId: string): McpServer {
     },
     async (change) => {
       try {
-        const { id } = await withTenant(tenantId, (c) => proposeWrite(c, tenantId, change));
-        return json({ id, status: "pending" });
+        const { id, status } = await withTenant(tenantId, (c) => proposeWrite(c, tenantId, change));
+        return json({ id, status });
       } catch (err) {
         if (err instanceof ChangeError) return { ...json({ error: err.message }), isError: true };
         console.error("propose_write refused:", (err as { code?: string }).code ?? "unknown");

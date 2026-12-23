@@ -187,8 +187,8 @@ test("the waiting list needs an approver key, shows only this shop, and drops de
 
   assert.equal((await list()).status, 401);
   assert.equal((await list(appKeyA)).status, 403);
-  assert.deepEqual(await (await list(keyB)).json(), { approver: "Meena", ids: [] });
-  assert.deepEqual(await (await list(keyA)).json(), { approver: "Ravi", ids: [first, second] });
+  assert.deepEqual(await (await list(keyB)).json(), { approver: "Meena", ids: [], auto: [], autoTotal: 0, customers: {} });
+  assert.deepEqual(await (await list(keyA)).json(), { approver: "Ravi", ids: [first, second], auto: [], autoTotal: 0, customers: {} });
 
   const view = await (await call("GET", first)).json();
   const no = await call("POST", first, {

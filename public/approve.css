@@ -22,6 +22,12 @@ h2 { font-size: 1.2rem; margin: 0 0 .75rem; }
 #status { padding: 1rem 0; }
 article { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 1.1rem; margin-bottom: 1rem; }
 article.risky { background: light-dark(#fde3df, #4a1f1b); border-color: light-dark(#d9695c, #a8463b); --muted: light-dark(#6e4a45, #dbb4ae); }
+#auto { border: 0; padding: 0; margin-top: 2rem; }
+#auto h2 { font-size: 1rem; color: var(--muted); }
+#auto h3 { font-size: 1rem; margin: 0 0 .5rem; }
+#auto article { background: transparent; padding: .9rem 1.1rem 0; }
+#auto .main dd { font-size: 1rem; }
+#auto .main dd.changed { font-size: 1.15rem; }
 dl { margin: 0; }
 section { margin-bottom: 1rem; }
 section + section { border-top: 1px solid var(--line); padding-top: 1rem; }

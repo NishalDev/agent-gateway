@@ -5,7 +5,7 @@ import { chunkText, embed, searchChunks } from "./rag.ts";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { decide, previewAction, GuardError } from "./guard.ts";
+import { decide, previewAction, recentAuto, GuardError } from "./guard.ts";
 import { findCaller, type Caller, type Role } from "./keys.ts";
 export const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -149,14 +149,13 @@ const DecideBody = z.object({
 
 app.get("/approvals", requireKey("approver"), async (req, res) => {
   const { tenant_id, name } = res.locals.caller as Caller;
-  const ids = await withTenant(tenant_id, async (c) =>
-    (
-      await c.query(
-        "SELECT id FROM pending_actions WHERE status = 'pending' ORDER BY created_at LIMIT 20",
-      )
-    ).rows.map((r) => r.id),
-  );
-  return res.json({ approver: name, ids });
+  const list = await withTenant(tenant_id, async (c) => {
+    const waiting = await c.query(
+      "SELECT id FROM pending_actions WHERE status = 'pending' ORDER BY created_at LIMIT 20",
+    );
+    return { ids: waiting.rows.map((r) => r.id), ...(await recentAuto(c)) };
+  });
+  return res.json({ approver: name, ...list });
 });
 
 app.get("/approvals/:id", requireKey("approver"), async (req, res) => {
