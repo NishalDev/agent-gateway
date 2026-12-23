@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 430" role="img" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>The agent asks, you check, then it happens</title>
+  <desc>Three panels. A robot asks to mark an invoice as paid. You see the exact SQL and that one row would change, with yes and no buttons. After a yes, the database changes and the decision is logged.</desc>
+  <rect width="960" height="430" rx="18" fill="#F4F2EC"/>
+
+  <g fill="#FFFFFF" stroke="#D8D4C8">
+    <rect x="24" y="24" width="292" height="382" rx="14"/>
+    <rect x="334" y="24" width="292" height="382" rx="14"/>
+    <rect x="644" y="24" width="292" height="382" rx="14"/>
+  </g>
+
+  <g>
+    <path d="M60 52H280a12 12 0 0 1 12 12V112a12 12 0 0 1-12 12H190l-20 22v-22H60a12 12 0 0 1-12-12V64a12 12 0 0 1 12-12Z" fill="#FAECE7" stroke="#D85A30" stroke-width="1.5"/>
+    <text x="170" y="82" text-anchor="middle" font-size="18" fill="#712B13">Mark this invoice</text>
+    <text x="170" y="106" text-anchor="middle" font-size="18" fill="#712B13">as paid.</text>
+    <path d="M170 176V160" stroke="#993C1D" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="170" cy="157" r="6" fill="#D85A30"/>
+    <rect x="116" y="176" width="108" height="78" rx="18" fill="#F0997B" stroke="#993C1D" stroke-width="2"/>
+    <rect x="104" y="202" width="12" height="26" rx="5" fill="#993C1D"/>
+    <rect x="224" y="202" width="12" height="26" rx="5" fill="#993C1D"/>
+    <circle cx="149" cy="208" r="9" fill="#FFFFFF"/>
+    <circle cx="191" cy="208" r="9" fill="#FFFFFF"/>
+    <circle cx="151" cy="209" r="4" fill="#4A1B0C"/>
+    <circle cx="193" cy="209" r="4" fill="#4A1B0C"/>
+    <path d="M152 232Q170 243 188 232" fill="none" stroke="#4A1B0C" stroke-width="3" stroke-linecap="round"/>
+    <path d="M126 294V278a16 16 0 0 1 16-16H198a16 16 0 0 1 16 16V294Z" fill="#F5C4B3" stroke="#993C1D" stroke-width="2"/>
+  </g>
+
+  <g>
+    <rect x="354" y="52" width="252" height="242" rx="10" fill="#FFFFFF" stroke="#534AB7" stroke-width="1.5"/>
+    <path d="M354 84V62a10 10 0 0 1 10-10H596a10 10 0 0 1 10 10V84Z" fill="#534AB7"/>
+    <text x="370" y="74" font-size="16" fill="#FFFFFF">Waiting for you</text>
+    <rect x="368" y="98" width="224" height="84" rx="6" fill="#EEEDFE"/>
+    <g font-family="ui-monospace, Consolas, Menlo, monospace" font-size="16" fill="#26215C">
+      <text x="380" y="122">UPDATE invoices</text>
+      <text x="380" y="145">SET status = 'paid'</text>
+      <text x="380" y="168">WHERE id = '7f3a…'</text>
+    </g>
+    <text x="370" y="209" font-size="17" font-weight="600" fill="#2C2C2C">1 row would change</text>
+    <text x="370" y="231" font-size="16" fill="#5E5E5E">Nothing is applied yet</text>
+    <rect x="368" y="246" width="106" height="36" rx="8" fill="#0F6E56"/>
+    <text x="421" y="270" text-anchor="middle" font-size="17" font-weight="600" fill="#FFFFFF">Yes</text>
+    <rect x="486" y="246" width="106" height="36" rx="8" fill="#FFFFFF" stroke="#878787"/>
+    <text x="539" y="270" text-anchor="middle" font-size="17" font-weight="600" fill="#444444">No</text>
+  </g>
+
+  <g>
+    <path d="M730 78V160C730 186 850 186 850 160V78" fill="#9FE1CB" stroke="#0F6E56" stroke-width="2"/>
+    <ellipse cx="790" cy="78" rx="60" ry="20" fill="#E1F5EE" stroke="#0F6E56" stroke-width="2"/>
+    <path d="M730 120C730 146 850 146 850 120" fill="none" stroke="#0F6E56" stroke-width="2"/>
+    <circle cx="850" cy="166" r="21" fill="#0F6E56" stroke="#FFFFFF" stroke-width="4"/>
+    <path d="M840 166L848 174L861 158" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="668" y="206" width="244" height="88" rx="8" fill="#F7F7F5" stroke="#D1D1D1"/>
+    <text x="682" y="230" font-size="16" font-weight="600" fill="#444444">Log</text>
+    <g font-size="16" fill="#2C2C2C">
+      <text x="682" y="255">Approved and run: 1 row</text>
+      <text x="682" y="279" fill="#878787">Rejected: nothing ran</text>
+    </g>
+  </g>
+
+  <g text-anchor="middle">
+    <g font-size="21" font-weight="600" fill="#2C2C2C">
+      <text x="170" y="336">The agent asks</text>
+      <text x="480" y="336">You see the real change</text>
+      <text x="790" y="336">Your yes runs it once</text>
+    </g>
+    <g font-size="16" fill="#5E5E5E">
+      <text x="170" y="363">It can't change your data</text>
+      <text x="170" y="385">by itself.</text>
+      <text x="480" y="363">Not the agent's summary</text>
+      <text x="480" y="385">of it.</text>
+      <text x="790" y="363">Every decision is</text>
+      <text x="790" y="385">written down.</text>
+    </g>
+  </g>
+</svg>

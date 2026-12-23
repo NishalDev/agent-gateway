@@ -76,7 +76,7 @@ test("cross-tenant: tenant B's dry run can't see or touch tenant A's invoice", a
 
 test("slow agent SQL is cut off by statement_timeout", async () => {
   await assert.rejects(
-    withTenant(tenantA, (c) => proposeWrite(c, tenantA, "SELECT pg_sleep(5)", [])),
+    withTenant(tenantA, (c) => proposeWrite(c, tenantA, "DELETE FROM invoices WHERE pg_sleep(5) IS NULL", [])),
     /statement timeout/,
   );
 });

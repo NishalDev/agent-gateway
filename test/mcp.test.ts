@@ -6,8 +6,6 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { db, redis } from "../src/app.ts";
 import { buildMcpServer } from "../src/mcp.ts";
 
-// Talks to the gateway over the real MCP protocol, as an agent would.
-
 const admin = new pg.Pool({
   connectionString: "postgresql://postgres:password123@localhost:5432/ag_db",
 });
@@ -32,7 +30,7 @@ before(async () => {
     [invA, tenantA, custA, invB, tenantB, custB],
   );
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await buildMcpServer(tenantA).connect(serverSide); // operator bound this server to tenant A
+  await buildMcpServer(tenantA).connect(serverSide);
   await agent.connect(clientSide);
 });
 

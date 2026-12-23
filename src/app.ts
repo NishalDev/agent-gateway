@@ -25,9 +25,9 @@ export async function withTenant<T>(
   const client = await db.connect();
   try {
     await client.query("BEGIN");
-    await client.query("SELECT set_config('app.tenant_id', $1, true)", [
-      tenantId,
-    ]);
+    await client.query(
+      `SET LOCAL app.tenant_id = ${client.escapeLiteral(tenantId)}`,
+    );
     const result = await fn(client);
     await client.query("COMMIT");
     return result;

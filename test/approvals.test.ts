@@ -81,10 +81,10 @@ test("APPROVER_SECRET unset on the server -> everyone refused", async () => {
 });
 
 test("GET shows a FRESH dry run (rows added after propose are counted), and changes nothing", async () => {
-  await admin.query("UPDATE invoices SET status = 'paid' WHERE tenant_id = $1", [tenantA]); // clean slate
+  await admin.query("UPDATE invoices SET status = 'paid' WHERE tenant_id = $1", [tenantA]);
   const inv1 = await newInvoice();
-  const id = await proposePayAll(); // at propose time: 1 row
-  const inv2 = await newInvoice(); // world changes
+  const id = await proposePayAll();
+  const inv2 = await newInvoice();
 
   const r = await call("GET", id);
   assert.equal(r.status, 200);

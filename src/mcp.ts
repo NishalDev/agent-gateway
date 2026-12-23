@@ -45,7 +45,7 @@ export function buildMcpServer(tenantId: string): McpServer {
     "propose_write",
     {
       description:
-        "Propose ONE SQL write with $1..$n args. Nothing runs until a human approves. " +
+        "Propose ONE INSERT, UPDATE or DELETE with $1..$n args. Nothing runs until a human approves. " +
         "Returns only the pending action id.",
       inputSchema: {
         sql: z.string().min(1).max(5000),
@@ -53,10 +53,13 @@ export function buildMcpServer(tenantId: string): McpServer {
       },
     },
     async ({ sql, args }) => {
-      const rows = await withTenant(tenantId, async (c) =>
-        await proposeWrite(c, tenantId, sql, args)
-      );
-      return json({id: rows.id, status: 'pending'});
+      try {
+        const { id } = await withTenant(tenantId, (c) => proposeWrite(c, tenantId, sql, args));
+        return json({ id, status: "pending" });
+      } catch (err) {
+        console.error("propose_write refused:", (err as { code?: string }).code ?? "not a plain write");
+        return { ...json({ error: "proposal refused" }), isError: true };
+      }
     },
   );
 

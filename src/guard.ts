@@ -11,6 +11,21 @@ export interface Proposal {
   preview: { rowCount: number; rows: unknown[] };
 }
 
+async function runAgentSql(
+  client: pg.PoolClient,
+  sqlText: string,
+  args: unknown[],
+): Promise<pg.QueryResult> {
+  if (!/^\s*(insert|update|delete)\b/i.test(sqlText)) {
+    throw new Error("only INSERT, UPDATE or DELETE can be proposed");
+  }
+  return client.query({
+    text: sqlText,
+    values: args,
+    queryMode: "extended",
+  } as any);
+}
+
 export async function proposeWrite(
   client: pg.PoolClient,
   tenantId: string,
@@ -19,11 +34,7 @@ export async function proposeWrite(
 ): Promise<Proposal> {
   await client.query("SET LOCAL statement_timeout = '2s'");
   await client.query("SAVEPOINT dry_run");
-  const result = await client.query({
-    text: sqlText,
-    values: args,
-    queryMode: "extended",
-  } as any);
+  const result = await runAgentSql(client, sqlText, args);
   await client.query("ROLLBACK TO SAVEPOINT dry_run");
   const res = await client.query(
     "INSERT INTO pending_actions (tenant_id, sql_text, args, sql_hash) VALUES ($1,$2,$3,$4) RETURNING id",
@@ -74,8 +85,8 @@ export async function decide(
   );
   const row = res.rows[0];
 
-  if (!row) throw new GuardError("not_found"); // RLS: other tenant's id looks like "not there"
-  if (row.status !== "pending") throw new GuardError("already_decided"); // checked AFTER the lock
+  if (!row) throw new GuardError("not_found");
+  if (row.status !== "pending") throw new GuardError("already_decided");
 
   const facts = { pending_id: id, sql_hash: row.sql_hash };
 
@@ -99,11 +110,7 @@ export async function decide(
   await client.query("SET LOCAL statement_timeout = '2s'");
   await client.query("SAVEPOINT execute");
 
-  const result = await client.query({
-    text: row.sql_text,
-    values: row.args,
-    queryMode: "extended",
-  } as any);
+  const result = await runAgentSql(client, row.sql_text, row.args);
   const rowCount = result.rowCount ?? 0;
 
   if (rowCount !== input.expectedRows) {
@@ -129,7 +136,7 @@ export interface ActionView {
   args: unknown[];
   sql_hash: string;
   status: string;
-  preview: { rowCount: number; rows: unknown[] } | null; // null once decided
+  preview: { rowCount: number; rows: unknown[] } | null;
 }
 
 export async function previewAction(
@@ -141,17 +148,13 @@ export async function previewAction(
     [id],
   );
   const row = res.rows[0];
-  if (!row) return null; // RLS: other tenant's id looks like "not there"
+  if (!row) return null;
 
   const view: ActionView = { id, ...row, preview: null };
   if (row.status !== "pending") return view;
   await client.query("SET LOCAL statement_timeout = '2s'");
   await client.query("SAVEPOINT dry_run");
-  const result = await client.query({
-    text: row.sql_text,
-    values: row.args,
-    queryMode: "extended",
-  } as any);
+  const result = await runAgentSql(client, row.sql_text, row.args);
   await client.query("ROLLBACK TO SAVEPOINT dry_run");
 
   return { ...view, preview: { rows: result.rows, rowCount: result.rowCount ?? 0 } };

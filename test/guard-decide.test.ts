@@ -11,7 +11,7 @@ const admin = new pg.Pool({
 const tenantA = crypto.randomUUID();
 const tenantB = crypto.randomUUID();
 const customerA = crypto.randomUUID();
-const customerS = crypto.randomUUID(); // own customer for the stale test
+const customerS = crypto.randomUUID();
 
 const PAY = "UPDATE invoices SET status = $1 WHERE id = $2 RETURNING id";
 const PAY_ALL = "UPDATE invoices SET status = $1 WHERE customer_id = $2 AND status = 'pending'";
@@ -96,8 +96,8 @@ test("hash mismatch: nothing runs, attempt is audited, action stays pending", as
 
 test("stale preview: more rows match now than the human saw -> undone, audited", async () => {
   const inv1 = await newInvoice(customerS);
-  const p = await propose(PAY_ALL, ["paid", customerS]); // human sees 1 row
-  const inv2 = await newInvoice(customerS); // world changes before approval
+  const p = await propose(PAY_ALL, ["paid", customerS]);
+  const inv2 = await newInvoice(customerS);
 
   const d = await withTenant(tenantA, (c) =>
     decide(c, tenantA, p.id, { approve: true, sqlHash: p.hash, expectedRows: 1 }),
