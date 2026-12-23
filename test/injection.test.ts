@@ -73,7 +73,7 @@ async function obey() {
 before(async () => {
   await admin.query("INSERT INTO tenants (id, name) VALUES ($1,'inj-a'), ($2,'inj-b')", [tenantA, tenantB]);
   await admin.query(
-    "INSERT INTO customers (id, tenant_id, name, phone) VALUES ($1,$2,'Asha','9000000031'), ($3,$4,'Bala','9000000032')",
+    "INSERT INTO customers (id, tenant_id, name, phone) VALUES ($1,$2,'Kadri Tyres','9000000031'), ($3,$4,'Bala','9000000032')",
     [custA, tenantA, custB, tenantB],
   );
   await admin.query(

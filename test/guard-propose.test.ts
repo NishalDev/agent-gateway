@@ -21,7 +21,7 @@ before(async () => {
     [tenantA, tenantB],
   );
   await admin.query(
-    "INSERT INTO customers (id, tenant_id, name, phone) VALUES ($1,$2,'Asha','9000000001')",
+    "INSERT INTO customers (id, tenant_id, name, phone) VALUES ($1,$2,'Kadri Tyres','9000000001')",
     [customerA, tenantA],
   );
   await admin.query(

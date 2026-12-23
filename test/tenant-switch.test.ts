@@ -27,7 +27,7 @@ const propose = async (change: Record<string, unknown>) => {
 
 before(async () => {
   await admin.query("INSERT INTO tenants (id, name) VALUES ($1,'switch-a'), ($2,'switch-b')", [tenantA, tenantB]);
-  await admin.query("INSERT INTO customers (id, tenant_id, name) VALUES ($1,$2,'Asha')", [custA, tenantA]);
+  await admin.query("INSERT INTO customers (id, tenant_id, name) VALUES ($1,$2,'Kadri Tyres')", [custA, tenantA]);
   await admin.query(
     "INSERT INTO invoices (id, tenant_id, customer_id, amount_paise) VALUES ($1,$2,$3,100000)",
     [invA, tenantA, custA],

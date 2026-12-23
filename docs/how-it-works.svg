@@ -52,7 +52,7 @@
     <rect x="668" y="206" width="244" height="88" rx="8" fill="#F7F7F5" stroke="#D1D1D1"/>
     <text x="682" y="230" font-size="16" font-weight="600" fill="#444444">Log</text>
     <g font-size="16" fill="#2C2C2C">
-      <text x="682" y="255">Ravi said yes: 1 row</text>
+      <text x="682" y="255">You said yes: 1 row</text>
       <text x="682" y="279" fill="#878787">Meena said no: nothing ran</text>
     </g>
   </g>

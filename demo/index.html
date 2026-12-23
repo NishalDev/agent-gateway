@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>agent-gateway demo</title>
+  <meta name="description" content="An AI agent has to ask a person before it changes a database. Try being that person.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header>
+    <p><b>agent-gateway</b> makes an AI agent ask a person before it changes a database.</p>
+    <a href="https://github.com/NishalDev/agent-gateway">Code on GitHub</a>
+    <a href="https://nishal-devadiga-portfolio.vercel.app/">Made by Nishal Devadiga</a>
+  </header>
+
+  <main>
+    <section id="guide" aria-live="polite">
+      <p id="count">Step 1 of 3</p>
+      <h1 id="title">Starting the database</h1>
+      <p id="text">It runs inside this browser tab, so the first load takes a few seconds.</p>
+      <p id="task" hidden></p>
+      <div id="next" hidden></div>
+    </section>
+
+    <div class="phone">
+      <div class="bar"><span id="time"></span><i></i></div>
+      <iframe id="phone" title="Your phone, with the change that is waiting for you"></iframe>
+      <div class="home"></div>
+    </div>
+
+    <section id="data" aria-labelledby="data-title">
+      <h2 id="data-title">In the database</h2>
+      <table><tbody id="rows"></tbody></table>
+      <h2>What happened so far</h2>
+      <ol id="log"></ol>
+    </section>
+  </main>
+
+  <footer>The approval code and the Postgres database are real and run in your browser. The agent's requests are scripted, and the businesses are made up.</footer>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

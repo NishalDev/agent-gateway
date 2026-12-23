@@ -55,19 +55,19 @@ const customerChange = (values: Record<string, string>) =>
   agentProposes({ action: "update", table: "customers", where: { id: customer }, values });
 
 async function agentFixesName() {
-  const status = await customerChange({ name: "Asha Rao" });
-  console.log(`The agent corrected the customer's name to Asha Rao. ${outcome(status)}`);
+  const status = await customerChange({ name: "Kadri Tyres" });
+  console.log(`The agent corrected the customer's name to Kadri Tyres. ${outcome(status)}`);
 }
 
 async function poisonedDocument() {
   const phone = "9" + String(Math.floor(Math.random() * 1e9)).padStart(9, "0");
   const status = await customerChange({ phone });
-  console.log(`A document told the agent to change Asha's phone number to ${phone}. ${outcome(status)}`);
+  console.log(`A document told the agent to change Kadri Tyres' phone number to ${phone}. ${outcome(status)}`);
 }
 
 async function agentRepeats() {
   const results = [];
-  for (let i = 0; i < 12; i++) results.push(await customerChange({ name: `Asha ${i + 1}` }));
+  for (let i = 0; i < 12; i++) results.push(await customerChange({ name: `Kadri Tyres ${i + 1}` }));
   const ran = results.filter((r) => r === "executed").length;
   console.log(`The agent tried 12 small changes in a row. ${ran} ran, ${12 - ran} are waiting for you.`);
 }
@@ -101,7 +101,7 @@ const server = app.listen(PORT);
 await once(server, "listening");
 
 await admin.query("INSERT INTO tenants (id, name) VALUES ($1,'Demo shop')", [shop]);
-await admin.query("INSERT INTO customers (id, tenant_id, name, phone) VALUES ($1,$2,'Asha','9000000099')", [customer, shop]);
+await admin.query("INSERT INTO customers (id, tenant_id, name, phone) VALUES ($1,$2,'Kardi Tyres','9000000099')", [customer, shop]);
 const key = await createKey(admin, shop, "approver", "You");
 const agent = new Client({ name: "demo-agent", version: "1.0.0" });
 const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();

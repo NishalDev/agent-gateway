@@ -46,7 +46,9 @@ Other tests attack from different sides, such as two people approving at the sam
 
 ## Try it
 
-You need Node 24 and Docker.
+**[Open the live demo](https://nishaldev.github.io/agent-gateway/)** and be the person the agent has to ask. The approval code and Postgres both run inside your browser, so there is nothing to install.
+
+To run the whole project, you need Node 24 and Docker.
 
 ```bash
 npm ci
@@ -67,7 +69,7 @@ Scan the code it prints, using a phone on the same Wi-Fi. Then type a letter in 
 2. **c**: a colleague changes that invoice to refunded while your screen still shows the old version. Now tap Yes. It is refused.
 3. Tap **Look again**. The card comes back red, because it would now turn a refunded invoice into a paid one.
 
-<img src="docs/approval-page.png" width="300" alt="The approval page on a phone. A red card shows an invoice for Asha, 1,000 rupees, going from refunded to paid, with No and Yes buttons.">
+<img src="docs/approval-page.png" width="300" alt="The approval page on a phone. A red card shows an invoice for Surathkal Marine Works, 61,900 rupees, going from refunded to paid, with No and Yes buttons.">
 
 These three steps in 54 seconds, without installing anything:
 

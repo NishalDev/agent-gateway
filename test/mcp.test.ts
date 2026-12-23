@@ -22,7 +22,7 @@ const agent = new Client({ name: "test-agent", version: "1.0.0" });
 before(async () => {
   await admin.query("INSERT INTO tenants (id, name) VALUES ($1,'mcp-a'), ($2,'mcp-b')", [tenantA, tenantB]);
   await admin.query(
-    "INSERT INTO customers (id, tenant_id, name, phone) VALUES ($1,$2,'Asha','9000000011'), ($3,$4,'Bala','9000000012')",
+    "INSERT INTO customers (id, tenant_id, name, phone) VALUES ($1,$2,'Kadri Tyres','9000000011'), ($3,$4,'Bala','9000000012')",
     [custA, tenantA, custB, tenantB],
   );
   await admin.query(

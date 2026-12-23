@@ -9,7 +9,9 @@
     "migrate": "tsx db/migrate.ts",
     "demo": "tsx db/demo.ts",
     "create-key": "tsx db/create-key.ts",
-    "mcp": "tsx src/mcp-stdio.ts"
+    "mcp": "tsx src/mcp-stdio.ts",
+    "web": "vite --config demo/vite.config.ts",
+    "build:web": "vite build --config demo/vite.config.ts"
   },
   "keywords": [],
   "author": "",
@@ -24,11 +26,14 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@noble/hashes": "^2.5.1",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
     "qrcode-terminal": "^0.12.0",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vite": "^8.4.5"
   }
 }

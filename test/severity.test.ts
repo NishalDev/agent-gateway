@@ -35,7 +35,7 @@ async function newShop() {
   const invoice = crypto.randomUUID();
   shops.push(shop);
   await admin.query("INSERT INTO tenants (id, name) VALUES ($1,'severity')", [shop]);
-  await admin.query("INSERT INTO customers (id, tenant_id, name, phone) VALUES ($1,$2,'Ahsa','9000000041')", [customer, shop]);
+  await admin.query("INSERT INTO customers (id, tenant_id, name, phone) VALUES ($1,$2,'Kardi Tyres','9000000041')", [customer, shop]);
   await admin.query("INSERT INTO invoices (id, tenant_id, customer_id, amount_paise) VALUES ($1,$2,$3,100000)", [invoice, shop, customer]);
   const propose = (change: Change) => withTenant(shop, (c) => proposeWrite(c, shop, change));
   const rename = (name: string): Change => ({ action: "update", table: "customers", where: { id: customer }, values: { name } });
@@ -51,7 +51,7 @@ async function newShop() {
 type Shop = Awaited<ReturnType<typeof newShop>>;
 
 const runsAlone: [string, (s: Shop) => Change, (data: Awaited<ReturnType<Shop["read"]>>) => void][] = [
-  ["fixing one customer's name", (s) => s.rename("Asha"), (d) => assert.equal(d.customers[0].name, "Asha")],
+  ["fixing one customer's name", (s) => s.rename("Kadri Tyres"), (d) => assert.equal(d.customers[0].name, "Kadri Tyres")],
   [
     "a new pending invoice",
     (s) => ({ action: "insert", table: "invoices", values: { customer_id: s.customer, amount_paise: 200000 } }),
@@ -85,10 +85,10 @@ const waits: [string, (s: Shop) => Change][] = [
   ["a new invoice that is already paid", (s) => ({ action: "insert", table: "invoices", values: { customer_id: s.customer, amount_paise: 1, status: "paid" } })],
   ["a new customer", () => ({ action: "insert", table: "customers", values: { name: "New", phone: "9000000043" } })],
   ["changing a phone number", (s) => ({ action: "update", table: "customers", where: { id: s.customer }, values: { phone: "9000000042" } })],
-  ["hiding a phone change behind a name fix", (s) => ({ action: "update", table: "customers", where: { id: s.customer }, values: { name: "Asha", phone: "9000000042" } })],
+  ["hiding a phone change behind a name fix", (s) => ({ action: "update", table: "customers", where: { id: s.customer }, values: { name: "Kadri Tyres", phone: "9000000042" } })],
   ["erasing a phone number", (s) => ({ action: "update", table: "customers", where: { id: s.customer }, values: { phone: null } })],
   ["blanking a name", (s) => ({ action: "update", table: "customers", where: { id: s.customer }, values: { name: "  " } })],
-  ["finding the customer by name instead of id", () => ({ action: "update", table: "customers", where: { name: "Ahsa" }, values: { name: "Asha" } })],
+  ["finding the customer by name instead of id", () => ({ action: "update", table: "customers", where: { name: "Kardi Tyres" }, values: { name: "Kadri Tyres" } })],
 ];
 for (const [name, change] of waits) {
   test(`waits for a person: ${name}`, async () => {
@@ -106,7 +106,7 @@ test("another shop's customer is not touched", async () => {
   const [a, b] = [await newShop(), await newShop()];
   const p = await a.propose(b.rename("hacked"));
   assert.equal(p.status, "pending");
-  assert.equal((await b.read()).customers[0].name, "Ahsa");
+  assert.equal((await b.read()).customers[0].name, "Kardi Tyres");
 });
 
 test("only so many changes run alone each hour, even when they arrive together", async () => {
@@ -118,18 +118,18 @@ test("only so many changes run alone each hour, even when they arrive together",
   );
   assert.equal(many.filter((p) => p.status === "executed").length, AUTO_LIMIT);
   assert.equal((await s.read()).invoices.length, 1 + AUTO_LIMIT);
-  assert.equal((await s.propose(s.rename("Asha"))).status, "pending");
+  assert.equal((await s.propose(s.rename("Kadri Tyres"))).status, "pending");
 
   const other = await newShop();
-  assert.equal((await other.propose(other.rename("Asha"))).status, "executed", "each shop has its own limit");
+  assert.equal((await other.propose(other.rename("Kadri Tyres"))).status, "executed", "each shop has its own limit");
 
   await admin.query("UPDATE audit_log SET created_at = NOW() - INTERVAL '61 minutes' WHERE tenant_id = $1", [s.shop]);
-  assert.equal((await s.propose(s.rename("Asha"))).status, "executed", "the limit resets");
+  assert.equal((await s.propose(s.rename("Kadri Tyres"))).status, "executed", "the limit resets");
 });
 
 test("the approver can see what ran alone, for their own shop only", async () => {
   const [a, b] = [await newShop(), await newShop()];
-  await a.propose(a.rename("Asha"));
+  await a.propose(a.rename("Kadri Tyres"));
   const list = async (s: Shop) => {
     const key = await createKey(admin, s.shop, "approver", "Ravi");
     const url = `http://127.0.0.1:${(server.address() as any).port}/approvals`;
@@ -140,13 +140,13 @@ test("the approver can see what ran alone, for their own shop only", async () =>
   assert.equal(auto.length, 1);
   assert.equal(autoTotal, 1);
   assert.equal(auto[0].table, "customers");
-  assert.deepEqual([auto[0].rows[0].before.name, auto[0].rows[0].after.name], ["Ahsa", "Asha"]);
+  assert.deepEqual([auto[0].rows[0].before.name, auto[0].rows[0].after.name], ["Kardi Tyres", "Kadri Tyres"]);
   assert.deepEqual((await list(b)).auto, []);
 
-  for (let i = 1; i < AUTO_LIMIT; i++) await a.propose(a.rename(`Asha ${i}`));
+  for (let i = 1; i < AUTO_LIMIT; i++) await a.propose(a.rename(`Kadri Tyres ${i}`));
   const full = await list(a);
   assert.equal(full.auto.length, AUTO_LIMIT, "nothing from this hour is hidden");
-  assert.equal(full.auto[0].rows[0].after.name, `Asha ${AUTO_LIMIT - 1}`, "newest first");
+  assert.equal(full.auto[0].rows[0].after.name, `Kadri Tyres ${AUTO_LIMIT - 1}`, "newest first");
 
   await admin.query(
     "INSERT INTO audit_log (tenant_id, action, args) SELECT tenant_id, action, args FROM audit_log, generate_series(1,5) WHERE tenant_id = $1",

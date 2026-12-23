@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en" style="color-scheme: light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Approvals</title>
+  <link rel="stylesheet" href="../public/approve.css">
+  <style>
+    :root { scrollbar-width: none; }
+    #cards { display: flex; flex-direction: column-reverse; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Approvals</h1>
+    <p id="who"></p>
+  </header>
+  <p id="status" role="status">Connecting…</p>
+  <main id="cards"></main>
+  <section id="auto" hidden>
+    <h2 id="auto-title"></h2>
+    <div id="auto-cards"></div>
+  </section>
+  <script type="module">
+    const later = window.setTimeout;
+    window.fetch = (path, options) => parent.gateway(path, options);
+    window.setTimeout = (fn, ms) => later(fn, Math.min(ms, 400));
+    await import("../public/approve.js");
+  </script>
+</body>
+</html>
