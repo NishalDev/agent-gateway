@@ -46,7 +46,7 @@ Other tests attack from different sides, such as two people approving at the sam
 
 ## Try it
 
-**[Open the live demo](https://nishaldev.github.io/agent-gateway/)** and be the person the agent has to ask. The approval code and Postgres both run inside your browser, so there is nothing to install.
+**[Open the live demo](https://agent-gateway-demo.vercel.app/)** and be the person the agent has to ask. The approval code and Postgres both run inside your browser, so there is nothing to install.
 
 To run the whole project, you need Node 24 and Docker.
 
